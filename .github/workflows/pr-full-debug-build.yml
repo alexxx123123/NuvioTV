@@ -1,21 +1,22 @@
-name: Build Watch History Cloud Test
+name: Publish Signed Fork APK
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: watch-history-cloud-test
+  group: signed-fork-release
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.repository == 'alexxx123123/NuvioTV' && github.ref == 'refs/heads/release/watch-history-cloud-test'
+    if: github.repository == 'alexxx123123/NuvioTV' && github.ref == 'refs/heads/release/fork'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 55
     env:
+      FORK_BUILD_NUMBER: ${{ github.run_number }}
       NUVIO_PUBLIC_BACKEND: https://api.nuvio.tv
       NUVIO_PUBLIC_CLIENT_KEY: sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN
     steps:
@@ -27,54 +28,41 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - name: Configure the documented public Nuvio Cloud client
-        shell: bash
+      - name: Configure public cloud access
         run: |
           set -euo pipefail
-          {
-            printf 'NUVIO_SUPABASE_URL=%s\n' "$NUVIO_PUBLIC_BACKEND"
-            printf 'NUVIO_SUPABASE_ANON_KEY=%s\n' "$NUVIO_PUBLIC_CLIENT_KEY"
-            printf 'AVATAR_PUBLIC_BASE_URL=%s/storage/v1/object/public/avatars\n' "$NUVIO_PUBLIC_BACKEND"
-            printf 'TRAKT_CLIENT_ID=ci-test\nTRAKT_CLIENT_SECRET=ci-test\n'
-          } > local.properties
-      - name: Check public API connectivity (no account credentials)
-        shell: bash
-        run: |
-          set -euo pipefail
-          if curl --silent --show-error --fail --max-time 20 --retry 1 \
-            -X POST "$NUVIO_PUBLIC_BACKEND/rest/v1/rpc/health_ping" \
-            -H "apikey: $NUVIO_PUBLIC_CLIENT_KEY" -H 'Content-Type: application/json' \
-            -d '{}' | jq -e '. == true' >/dev/null; then
-            echo 'Public API health ping passed; account authentication was not tested.' >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo '::warning::Public API health ping could not be verified. The build can still be tested on a TV.'
-            echo 'Public API health ping could not be verified.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Build Full debug APK and run unit tests
-        run: ./gradlew -PprCi=true :app:assembleFullDebug :app:testFullDebugUnitTest --continue --stacktrace
+          printf 'NUVIO_SUPABASE_URL=%s\nNUVIO_SUPABASE_ANON_KEY=%s\nAVATAR_PUBLIC_BASE_URL=%s/storage/v1/object/public/avatars\nTRAKT_CLIENT_ID=ci-test\nTRAKT_CLIENT_SECRET=ci-test\n' \
+            "$NUVIO_PUBLIC_BACKEND" "$NUVIO_PUBLIC_CLIENT_KEY" "$NUVIO_PUBLIC_BACKEND" > local.properties
+      - name: Build universal Full release and run regression tests
+        run: ./gradlew -PprCi=true -PforkBuild=true :app:assembleFullRelease :app:testFullDebugUnitTest --continue --stacktrace
       - name: Summarize unit tests
         if: ${{ !cancelled() }}
         run: python3 .github/scripts/test-results.py
-      - name: Verify generated cloud configuration and APK
-        shell: bash
+      - name: Verify build configuration
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import os, pathlib
+          files = list(pathlib.Path('app/build/generated').rglob('BuildConfig.java'))
           expected = {
               'SUPABASE_URL': os.environ['NUVIO_PUBLIC_BACKEND'],
               'SUPABASE_ANON_KEY': os.environ['NUVIO_PUBLIC_CLIENT_KEY'],
+              'GITHUB_OWNER': 'alexxx123123',
+              'GITHUB_REPO': 'NuvioTV',
+              'APPLICATION_ID': 'com.nuviodebug.com',
+              'VERSION_NAME': '1.0.' + os.environ['FORK_BUILD_NUMBER'],
           }
-          files = list(pathlib.Path('app/build/generated').rglob('BuildConfig.java'))
-          assert any(all(f'{key} = "{value}"' in p.read_text() for key, value in expected.items()) for p in files), 'Public cloud configuration is not embedded'
+          assert any(all(f'{k} = "{v}"' in p.read_text() for k,v in expected.items()) and 'IS_DEBUG_BUILD = false' in p.read_text() and 'FORK_BUILD = true' in p.read_text() for p in files)
           PY
-          cp app/build/outputs/apk/full/debug/app-full-debug.apk "$RUNNER_TEMP/app-full-universal-debug.apk"
-          cd "$RUNNER_TEMP"
-          apk_signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          test -n "$apk_signer"
-          "$apk_signer" verify app-full-universal-debug.apk
-          sha256sum app-full-universal-debug.apk > SHA256SUMS.txt
-      - name: Upload test reports
+          cp app/build/outputs/apk/full/release/app-full-release.apk "$RUNNER_TEMP/fork-temporary.apk"
+      - name: Upload temporary build for signing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: ${{ runner.temp }}/fork-temporary.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload unit test reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -83,24 +71,95 @@ jobs:
             app/build/reports/tests/testFullDebugUnitTest
             app/build/test-results/testFullDebugUnitTest/*.xml
           retention-days: 7
-      - name: Publish verified APK as an unofficial prerelease
-        shell: bash
+
+  publish:
+    needs: build
+    if: github.repository == 'alexxx123123/NuvioTV' && github.ref == 'refs/heads/release/fork'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: fork-signing
+    permissions:
+      actions: read
+      contents: write
+    env:
+      EXPECTED_CERT_SHA256: 39e92beb2c5fe4c40e770f1f74d7c0ce92c6cd59f5d6e662caf89c5bb17e21fc
+    steps:
+      - name: Download and validate the build artifact
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          cat > release-notes.md <<'EOF'
-          Unofficial NuvioTV 1.2.0-beta.11 fork, for personal testing.
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" > artifacts.json
+          jq -e --arg sha "$GITHUB_SHA" '[.artifacts[] | select(.name == "fork-temporary.apk" and .expired == false and .workflow_run.head_sha == $sha)] | sort_by(.id) | last // error("No build artifact")' artifacts.json > artifact.json
+          id="$(jq -r .id artifact.json)"
+          export EXPECTED_ARTIFACT_DIGEST="$(jq -r .digest artifact.json)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > artifact.payload
+          python3 - <<'PY'
+          import hashlib, os, pathlib, shutil, zipfile
+          payload = pathlib.Path('artifact.payload')
+          apk = pathlib.Path('fork-temporary.apk')
+          def digest(p):
+              with p.open('rb') as f: return 'sha256:' + hashlib.file_digest(f, 'sha256').hexdigest()
+          with zipfile.ZipFile(payload) as z:
+              if 'AndroidManifest.xml' in z.namelist():
+                  shutil.copyfile(payload, apk)
+              else:
+                  matches = [i for i in z.infolist() if pathlib.PurePosixPath(i.filename).name == apk.name]
+                  assert len(matches) == 1
+                  with z.open(matches[0]) as src, apk.open('wb') as dst: shutil.copyfileobj(src, dst)
+          assert os.environ['EXPECTED_ARTIFACT_DIGEST'] in (digest(payload), digest(apk)), 'Artifact checksum mismatch'
+          PY
+      - name: Sign with the permanent fork certificate
+        env:
+          FORK_SIGNING_BUNDLE: ${{ secrets.FORK_SIGNING_BUNDLE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          trap 'rm -f fork.p12 fork-pass.txt' EXIT
+          python3 - <<'PY'
+          import base64,json,os,pathlib
+          bundle=json.loads(base64.b64decode(os.environ['FORK_SIGNING_BUNDLE']))
+          pathlib.Path('fork.p12').write_bytes(base64.b64decode(bundle['keystore']))
+          pathlib.Path('fork-pass.txt').write_text(bundle['password'])
+          PY
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -n "$signer"
+          "$signer" sign --ks fork.p12 --ks-key-alias nuvio-fork --ks-pass file:fork-pass.txt --key-pass file:fork-pass.txt \
+            --out NuvioTV-fork-universal.apk fork-temporary.apk
+          "$signer" verify --print-certs NuvioTV-fork-universal.apk > cert-info.txt
+          grep -F "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT_SHA256" cert-info.txt
+          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
+          "$aapt" dump badging NuvioTV-fork-universal.apk > badging.txt
+          grep -F "package: name='com.nuviodebug.com' versionCode='$((200000 + GITHUB_RUN_NUMBER))' versionName='1.0.$GITHUB_RUN_NUMBER'" badging.txt
+          sha256sum NuvioTV-fork-universal.apk > SHA256SUMS.txt
+      - name: Publish auto-update compatible release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          version="1.0.$GITHUB_RUN_NUMBER"
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag exists; refusing to replace a published version." >&2
+            exit 1
+          fi
+          cat > release-notes.md <<EOF
+          Unofficial personal NuvioTV fork, build $version. Upstream version is maintained independently.
 
           - Recently Watched and Watch History are retained.
-          - Configured the official Nuvio Cloud URL and the public client key documented in the Nuvio Server API: https://nuvio.tv/docs/server-api.
-          - Existing upstream authentication and sync implementation is unchanged. QR login, actual account sign-in, and cloud data sync require testing on a physical TV; no successful account login is claimed. QR/device flow is not documented as a public third-party API.
-          - No private service role key, account password, or upstream signing key is used. Trakt remains configured for CI only.
-          - Separately installed debug APK, not an official app or upstream-approved release. A prior fork debug APK may be signed differently; do not remove the official app.
-          - Source: https://github.com/alexxx123123/NuvioTV/tree/release/watch-history-cloud-test (GPL-3.0).
+          - Official public Nuvio Cloud configuration retained; physical TV QR login and sync still require testing.
+          - Separate package com.nuviodebug.com and the permanent fork signing certificate.
+          - Built-in updater checks only alexxx123123/NuvioTV releases; newer compatible builds install with Android's approval.
+          - The previous debug test APK used a different signing key and must be removed once if Android refuses the transition. Keep the original official NuvioTV app installed.
+          - CI regression tests passed, APK signature, package, version, and checksum verified.
+          - GPL-3.0 source: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA
           EOF
-          gh release create watch-history-cloud-test-2026-12-31 app-full-universal-debug.apk SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title 'Watch History – unofficial Cloud login test build' \
-            --notes-file release-notes.md --prerelease --latest=false
+          gh release create "$tag" NuvioTV-fork-universal.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Unofficial NuvioTV Watch History fork $version" \
+            --notes-file release-notes.md --latest

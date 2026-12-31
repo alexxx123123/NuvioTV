@@ -115,6 +115,15 @@ fun truthy(value: String?): Boolean {
 
 val buildingAppBundle = gradle.startParameter.taskNames.any { it.contains("bundle", ignoreCase = true) }
 val prCi = providers.gradleProperty("prCi").orNull.toBoolean()
+// Fork releases use their own version sequence, package and GitHub repository.
+// The CI build is temporarily signed; the isolated release job replaces that signature.
+val forkBuild = providers.gradleProperty("forkBuild").orNull.toBoolean()
+val forkBuildNumber = if (forkBuild) {
+    require(prCi) { "Fork release builds require -PprCi=true" }
+    providers.environmentVariable("FORK_BUILD_NUMBER").orNull?.toIntOrNull()
+        ?.takeIf { it in 1..1000000000 }
+        ?: error("FORK_BUILD_NUMBER must be a positive CI run number")
+} else 0
 val useDebugReleaseSigning = prCi || env("CI_USE_DEBUG_SIGNING").equals("true", ignoreCase = true)
 val useLocalFfmpegDecoder = truthy(
     providers.gradleProperty("useLocalFfmpegDecoder").orNull
@@ -140,8 +149,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1090
-        versionName = "1.2.0-beta.11"
+        versionCode = if (forkBuild) 200000 + forkBuildNumber else 1090
+        versionName = if (forkBuild) "1.0.$forkBuildNumber" else "1.2.0-beta.11"
+        buildConfigField("boolean", "FORK_BUILD", forkBuild.toString())
 
         buildConfigField("String", "PARENTAL_GUIDE_API_URL", "\"${localProperties.getProperty("PARENTAL_GUIDE_API_URL", "")}\"")
         buildConfigField("String", "INTRODB_API_URL", "\"${localProperties.getProperty("INTRODB_API_URL", "")}\"")
@@ -180,7 +190,7 @@ android {
         buildConfigField("String", "SENTRY_DSN", buildConfigString(sentryDsn))
 
         // In-app updater (GitHub Releases)
-        buildConfigField("String", "GITHUB_OWNER", "\"NuvioMedia\"")
+        buildConfigField("String", "GITHUB_OWNER", buildConfigString(if (forkBuild) "alexxx123123" else "NuvioMedia"))
         buildConfigField("String", "GITHUB_REPO", "\"NuvioTV\"")
     }
 
@@ -374,6 +384,9 @@ android {
 }
 
 androidComponents {
+    onVariants(selector().withBuildType("release").withFlavor("distribution" to "full")) { variant ->
+        if (forkBuild) variant.applicationId.set("com.nuviodebug.com")
+    }
     onVariants(selector().withBuildType("debug")) { variant ->
         val isPlaystore = variant.productFlavors.any { it.second == "playstore" }
         variant.applicationId.set(if (isPlaystore) "com.nuvio.appdebug" else "com.nuviodebug.com")

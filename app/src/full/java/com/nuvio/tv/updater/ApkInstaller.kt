@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import androidx.core.content.pm.PackageInfoCompat
+import java.security.MessageDigest
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -48,6 +51,7 @@ object ApkInstaller {
         background: Boolean,
         withDexMetadata: Boolean = true
     ) {
+        validateForkUpdate(context, apkFile)
         val packageInstaller = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -92,6 +96,7 @@ object ApkInstaller {
      * offers to open it again.
      */
     fun launchSystemInstaller(context: Context, apkFile: File) {
+        validateForkUpdate(context, apkFile)
         UpdateRelaunchReceiver.cancelReopen(context)
         val authority = "${BuildConfig.APPLICATION_ID}.fileprovider"
         val uri = FileProvider.getUriForFile(context, authority, apkFile)
@@ -102,6 +107,31 @@ object ApkInstaller {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         context.startActivity(intent)
+    }
+
+    // Validate the actual APK before either the session or external installer can install it.
+    @Suppress("DEPRECATION")
+    private fun validateForkUpdate(context: Context, apkFile: File) {
+        if (!BuildConfig.FORK_BUILD) return
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+            PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val pm = context.packageManager
+        val current = pm.getPackageInfo(context.packageName, flags)
+        val candidate = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            ?: error("The downloaded file is not a valid APK")
+        fun signers(info: PackageInfo): Set<String> {
+            val certificates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                info.signingInfo?.apkContentsSigners else info.signatures
+            return certificates.orEmpty().map { signature ->
+                MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            }.toSet()
+        }
+        require(ForkUpdatePolicy.accepts(
+            context.packageName, candidate.packageName,
+            PackageInfoCompat.getLongVersionCode(current), PackageInfoCompat.getLongVersionCode(candidate),
+            signers(current), signers(candidate)
+        )) { "Update rejected: package, signing certificate, or version is incompatible" }
     }
 
     private fun PackageInstaller.Session.writeFile(name: String, file: File) {
