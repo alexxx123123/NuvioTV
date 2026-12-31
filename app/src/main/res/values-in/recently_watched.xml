@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Baru ditonton</string>
+    <string name="library_recently_watched_loading">Memuat riwayat tontonan…</string>
+    <string name="library_recently_watched_empty">Belum ada tontonan</string>
+    <string name="library_recently_watched_hint">Film dan episode yang Anda tonton akan muncul di sini.</string>
+    <string name="library_recently_watched_episode">S%1$d E%2$d</string>
+    <string name="library_recently_watched_unknown_date">Tanggal tidak tersedia</string>
+    <string name="library_recently_watched_completed">Ditonton</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

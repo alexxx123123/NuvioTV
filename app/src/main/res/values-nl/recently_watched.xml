@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Onlangs bekeken</string>
+    <string name="library_recently_watched_loading">Kijkgeschiedenis laden…</string>
+    <string name="library_recently_watched_empty">Nog niets bekeken</string>
+    <string name="library_recently_watched_hint">Films en afleveringen die je kijkt, verschijnen hier.</string>
+    <string name="library_recently_watched_episode">S%1$d A%2$d</string>
+    <string name="library_recently_watched_unknown_date">Datum niet beschikbaar</string>
+    <string name="library_recently_watched_completed">Bekeken</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

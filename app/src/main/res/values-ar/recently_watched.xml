@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">شوهدت مؤخرًا</string>
+    <string name="library_recently_watched_loading">جارٍ تحميل سجل المشاهدة…</string>
+    <string name="library_recently_watched_empty">لم تشاهد شيئًا بعد</string>
+    <string name="library_recently_watched_hint">ستظهر هنا الأفلام والحلقات التي تشاهدها.</string>
+    <string name="library_recently_watched_episode">م%1$d ح%2$d</string>
+    <string name="library_recently_watched_unknown_date">التاريخ غير متاح</string>
+    <string name="library_recently_watched_completed">تمت المشاهدة</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

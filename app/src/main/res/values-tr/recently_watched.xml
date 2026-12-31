@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Son izlenenler</string>
+    <string name="library_recently_watched_loading">İzleme geçmişi yükleniyor…</string>
+    <string name="library_recently_watched_empty">Henüz hiçbir şey izlenmedi</string>
+    <string name="library_recently_watched_hint">İzlediğiniz filmler ve bölümler burada görünecek.</string>
+    <string name="library_recently_watched_episode">S%1$d B%2$d</string>
+    <string name="library_recently_watched_unknown_date">Tarih mevcut değil</string>
+    <string name="library_recently_watched_completed">İzlendi</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

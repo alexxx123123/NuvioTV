@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Nedávno zhlédnuté</string>
+    <string name="library_recently_watched_loading">Načítání historie sledování…</string>
+    <string name="library_recently_watched_empty">Zatím nic zhlédnuto</string>
+    <string name="library_recently_watched_hint">Zde se zobrazí filmy a epizody, které sledujete.</string>
+    <string name="library_recently_watched_episode">S%1$d E%2$d</string>
+    <string name="library_recently_watched_unknown_date">Datum není k dispozici</string>
+    <string name="library_recently_watched_completed">Zhlédnuto</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

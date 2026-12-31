@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Nemrég megtekintett</string>
+    <string name="library_recently_watched_loading">Megtekintési előzmények betöltése…</string>
+    <string name="library_recently_watched_empty">Még nem néztél meg semmit</string>
+    <string name="library_recently_watched_hint">A megtekintett filmek és epizódok itt jelennek meg.</string>
+    <string name="library_recently_watched_episode">%1$d. évad %2$d. rész</string>
+    <string name="library_recently_watched_unknown_date">A dátum nem elérhető</string>
+    <string name="library_recently_watched_completed">Megtekintve</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

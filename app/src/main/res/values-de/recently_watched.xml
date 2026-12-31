@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Kürzlich angesehen</string>
+    <string name="library_recently_watched_loading">Wiedergabeverlauf wird geladen…</string>
+    <string name="library_recently_watched_empty">Noch nichts angesehen</string>
+    <string name="library_recently_watched_hint">Filme und Folgen, die du ansiehst, erscheinen hier.</string>
+    <string name="library_recently_watched_episode">S%1$d F%2$d</string>
+    <string name="library_recently_watched_unknown_date">Datum nicht verfügbar</string>
+    <string name="library_recently_watched_completed">Angesehen</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

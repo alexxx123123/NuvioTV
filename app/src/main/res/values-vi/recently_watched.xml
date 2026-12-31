@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Đã xem gần đây</string>
+    <string name="library_recently_watched_loading">Đang tải lịch sử xem…</string>
+    <string name="library_recently_watched_empty">Chưa xem nội dung nào</string>
+    <string name="library_recently_watched_hint">Phim và tập phim bạn xem sẽ xuất hiện tại đây.</string>
+    <string name="library_recently_watched_episode">M%1$d T%2$d</string>
+    <string name="library_recently_watched_unknown_date">Không có ngày</string>
+    <string name="library_recently_watched_completed">Đã xem</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

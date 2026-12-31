@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">最近視聴した作品</string>
+    <string name="library_recently_watched_loading">視聴履歴を読み込み中…</string>
+    <string name="library_recently_watched_empty">まだ視聴していません</string>
+    <string name="library_recently_watched_hint">視聴した映画やエピソードがここに表示されます。</string>
+    <string name="library_recently_watched_episode">シーズン%1$d 第%2$d話</string>
+    <string name="library_recently_watched_unknown_date">日付不明</string>
+    <string name="library_recently_watched_completed">視聴済み</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

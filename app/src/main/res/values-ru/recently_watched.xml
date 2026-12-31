@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Недавно просмотренные</string>
+    <string name="library_recently_watched_loading">Загрузка истории просмотров…</string>
+    <string name="library_recently_watched_empty">Пока ничего не просмотрено</string>
+    <string name="library_recently_watched_hint">Фильмы и серии, которые вы смотрите, появятся здесь.</string>
+    <string name="library_recently_watched_episode">С%1$d Э%2$d</string>
+    <string name="library_recently_watched_unknown_date">Дата недоступна</string>
+    <string name="library_recently_watched_completed">Просмотрено</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Regardés récemment</string>
+    <string name="library_recently_watched_loading">Chargement de l’historique de visionnage…</string>
+    <string name="library_recently_watched_empty">Rien de regardé pour le moment</string>
+    <string name="library_recently_watched_hint">Les films et épisodes que vous regardez apparaîtront ici.</string>
+    <string name="library_recently_watched_episode">S%1$d E%2$d</string>
+    <string name="library_recently_watched_unknown_date">Date indisponible</string>
+    <string name="library_recently_watched_completed">Regardé</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

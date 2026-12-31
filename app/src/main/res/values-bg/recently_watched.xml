@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Гледани наскоро</string>
+    <string name="library_recently_watched_loading">Зареждане на историята на гледане…</string>
+    <string name="library_recently_watched_empty">Все още няма гледани заглавия</string>
+    <string name="library_recently_watched_hint">Филмите и епизодите, които гледате, ще се показват тук.</string>
+    <string name="library_recently_watched_episode">С%1$d Е%2$d</string>
+    <string name="library_recently_watched_unknown_date">Датата не е налична</string>
+    <string name="library_recently_watched_completed">Гледано</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

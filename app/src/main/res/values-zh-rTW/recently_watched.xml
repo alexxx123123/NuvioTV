@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">最近觀看</string>
+    <string name="library_recently_watched_loading">正在載入觀看記錄…</string>
+    <string name="library_recently_watched_empty">尚無觀看記錄</string>
+    <string name="library_recently_watched_hint">你觀看的電影和影集將顯示在這裡。</string>
+    <string name="library_recently_watched_episode">第%1$d季 第%2$d集</string>
+    <string name="library_recently_watched_unknown_date">日期不明</string>
+    <string name="library_recently_watched_completed">已觀看</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

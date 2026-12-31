@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">हाल ही में देखे गए</string>
+    <string name="library_recently_watched_loading">देखने का इतिहास लोड हो रहा है…</string>
+    <string name="library_recently_watched_empty">अभी तक कुछ नहीं देखा</string>
+    <string name="library_recently_watched_hint">आप जो फ़िल्में और एपिसोड देखेंगे, वे यहाँ दिखाई देंगे।</string>
+    <string name="library_recently_watched_episode">सीज़न %1$d एपिसोड %2$d</string>
+    <string name="library_recently_watched_unknown_date">तारीख उपलब्ध नहीं है</string>
+    <string name="library_recently_watched_completed">देखा गया</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

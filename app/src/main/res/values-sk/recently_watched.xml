@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Nedávno pozreté</string>
+    <string name="library_recently_watched_loading">Načítava sa história sledovania…</string>
+    <string name="library_recently_watched_empty">Zatiaľ nič nepozreté</string>
+    <string name="library_recently_watched_hint">Filmy a epizódy, ktoré sledujete, sa zobrazia tu.</string>
+    <string name="library_recently_watched_episode">S%1$d E%2$d</string>
+    <string name="library_recently_watched_unknown_date">Dátum nie je k dispozícii</string>
+    <string name="library_recently_watched_completed">Pozreté</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

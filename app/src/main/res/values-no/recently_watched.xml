@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Nylig sett</string>
+    <string name="library_recently_watched_loading">Laster seerhistorikk…</string>
+    <string name="library_recently_watched_empty">Ingenting sett ennå</string>
+    <string name="library_recently_watched_hint">Filmer og episoder du ser, vises her.</string>
+    <string name="library_recently_watched_episode">S%1$d E%2$d</string>
+    <string name="library_recently_watched_unknown_date">Dato ikke tilgjengelig</string>
+    <string name="library_recently_watched_completed">Sett</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Senast tittat på</string>
+    <string name="library_recently_watched_loading">Läser in visningshistorik…</string>
+    <string name="library_recently_watched_empty">Inget tittat på ännu</string>
+    <string name="library_recently_watched_hint">Filmer och avsnitt du tittar på visas här.</string>
+    <string name="library_recently_watched_episode">S%1$d A%2$d</string>
+    <string name="library_recently_watched_unknown_date">Datum saknas</string>
+    <string name="library_recently_watched_completed">Sett</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

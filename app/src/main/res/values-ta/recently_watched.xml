@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">சமீபத்தில் பார்த்தவை</string>
+    <string name="library_recently_watched_loading">பார்வை வரலாறு ஏற்றப்படுகிறது…</string>
+    <string name="library_recently_watched_empty">இதுவரை எதுவும் பார்க்கவில்லை</string>
+    <string name="library_recently_watched_hint">நீங்கள் பார்க்கும் திரைப்படங்களும் அத்தியாயங்களும் இங்கே தோன்றும்.</string>
+    <string name="library_recently_watched_episode">சீசன் %1$d அத்தியாயம் %2$d</string>
+    <string name="library_recently_watched_unknown_date">தேதி கிடைக்கவில்லை</string>
+    <string name="library_recently_watched_completed">பார்த்தது</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

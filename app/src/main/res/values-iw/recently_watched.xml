@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">נצפו לאחרונה</string>
+    <string name="library_recently_watched_loading">טוען את היסטוריית הצפייה…</string>
+    <string name="library_recently_watched_empty">טרם נצפה דבר</string>
+    <string name="library_recently_watched_hint">הסרטים והפרקים שבהם תצפו יופיעו כאן.</string>
+    <string name="library_recently_watched_episode">עונה %1$d פרק %2$d</string>
+    <string name="library_recently_watched_unknown_date">התאריך אינו זמין</string>
+    <string name="library_recently_watched_completed">נצפה</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

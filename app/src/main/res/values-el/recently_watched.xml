@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Προβλήθηκαν πρόσφατα</string>
+    <string name="library_recently_watched_loading">Φόρτωση ιστορικού προβολών…</string>
+    <string name="library_recently_watched_empty">Δεν έχετε παρακολουθήσει τίποτα ακόμη</string>
+    <string name="library_recently_watched_hint">Οι ταινίες και τα επεισόδια που παρακολουθείτε θα εμφανίζονται εδώ.</string>
+    <string name="library_recently_watched_episode">Κ%1$d Ε%2$d</string>
+    <string name="library_recently_watched_unknown_date">Μη διαθέσιμη ημερομηνία</string>
+    <string name="library_recently_watched_completed">Προβλήθηκε</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

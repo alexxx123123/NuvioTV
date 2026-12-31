@@ -576,6 +576,9 @@ fun LibraryScreen(
                     key = { "history:${it.key}" }
                 ) { entry ->
                     val focusKey = "history:${entry.key}"
+                    val historyFocusRequester = remember(profileId, viewMode, focusKey) {
+                        posterFocusRequesters.getOrPut(focusKey) { FocusRequester() }
+                    }
                     val saved = savedByTitle[recentTitleKey(entry.contentType, entry.contentId)]
                     val sourceUrl = entry.addonBaseUrl ?: saved?.addonBaseUrl
                     var poster by remember(entry.poster, saved?.poster, entry.contentId, entry.contentType) {
@@ -606,7 +609,7 @@ fun LibraryScreen(
                             posterCardStyle = posterCardStyle,
                             isWatched = entry.completed,
                             showLabel = true,
-                            focusRequester = posterFocusRequesters.getOrPut(focusKey) { FocusRequester() },
+                            focusRequester = historyFocusRequester,
                             onFocused = { lastFocusedPosterKey = focusKey },
                             onClick = {
                                 lastFocusedPosterKey = focusKey

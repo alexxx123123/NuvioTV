@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Vizionate recent</string>
+    <string name="library_recently_watched_loading">Se încarcă istoricul vizionărilor…</string>
+    <string name="library_recently_watched_empty">Nu ai vizionat nimic încă</string>
+    <string name="library_recently_watched_hint">Filmele și episoadele pe care le vizionezi vor apărea aici.</string>
+    <string name="library_recently_watched_episode">S%1$d E%2$d</string>
+    <string name="library_recently_watched_unknown_date">Data nu este disponibilă</string>
+    <string name="library_recently_watched_completed">Vizionat</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>

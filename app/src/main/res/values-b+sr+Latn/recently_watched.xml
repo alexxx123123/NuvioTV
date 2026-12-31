@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_recently_watched">Nedavno gledano</string>
+    <string name="library_recently_watched_loading">Učitavanje istorije gledanja…</string>
+    <string name="library_recently_watched_empty">Još ništa nije gledano</string>
+    <string name="library_recently_watched_hint">Filmovi i epizode koje gledate pojaviće se ovde.</string>
+    <string name="library_recently_watched_episode">S%1$d E%2$d</string>
+    <string name="library_recently_watched_unknown_date">Datum nije dostupan</string>
+    <string name="library_recently_watched_completed">Gledano</string>
+    <string name="library_recently_watched_progress">%1$d%%</string>
+</resources>
