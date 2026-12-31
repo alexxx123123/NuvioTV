@@ -160,17 +160,72 @@ jobs:
           for path in ('fork-store-pass.txt', 'fork-key-pass.txt'):
               pathlib.Path(path).write_text(password + '\n')
           PY
-          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          test -n "$signer"
-          "$signer" sign --ks fork.p12 --ks-key-alias nuvio-fork --ks-pass file:fork-store-pass.txt --key-pass file:fork-key-pass.txt \
+          # Export ONLY the public certificate, never the private signing key.
+          keytool -exportcert -keystore fork.p12 -storetype PKCS12 -alias nuvio-fork \
+            -storepass:file fork-store-pass.txt -file public-fork-cert.der
+          actual="$(sha256sum public-fork-cert.der | cut -d' ' -f1)"
+          echo "Configured public certificate SHA-256: $actual"
+          if [[ "$actual" != "$EXPECTED_CERT_SHA256" ]]; then
+            echo "::error::Permanent signing certificate fingerprint differs from pinned fingerprint. Release blocked."
+            exit 1
+          fi
+          # Use a matched SDK build-tools version; prefer the stable Android 35 tools.
+          SDK_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$SDK_TOOLS/apksigner" || ! -x "$SDK_TOOLS/aapt" ]]; then
+            signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+            SDK_TOOLS="$(dirname "$signer")"
+          fi
+          echo "Using SDK build tools: $SDK_TOOLS"
+          "$SDK_TOOLS/apksigner" sign --ks fork.p12 --ks-key-alias nuvio-fork --ks-pass file:fork-store-pass.txt --key-pass file:fork-key-pass.txt \
             --out NuvioTV-fork-universal.apk fork-temporary.apk
-          "$signer" verify --print-certs NuvioTV-fork-universal.apk > cert-info.txt
-          grep -F "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT_SHA256" cert-info.txt
-          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
-          "$aapt" dump badging NuvioTV-fork-universal.apk > badging.txt
-          grep -F "package: name='com.nuviodebug.com' versionCode='$((200000 + SOURCE_RUN_NUMBER))' versionName='1.0.$SOURCE_RUN_NUMBER'" badging.txt
-          grep -E '^(application:|application-icon|launchable-activity|leanback-launchable-activity)' badging.txt || true
-          sha256sum NuvioTV-fork-universal.apk > SHA256SUMS.txt
+          "$SDK_TOOLS/apksigner" verify --verbose --print-certs NuvioTV-fork-universal.apk | tee cert-info.txt
+          "$SDK_TOOLS/aapt" dump badging NuvioTV-fork-universal.apk > badging.txt
+          grep -E '^(package:|application:|application-icon|launchable-activity|leanback-launchable-activity)' badging.txt || true
+          python3 - <<'PY'
+          import os, pathlib, re
+          cert = pathlib.Path('cert-info.txt').read_text()
+          signers = re.findall(r'^Signer\s+#\d+\s+certificate\s+SHA-256\s+digest:\s*([A-Fa-f0-9:]+)\s*
+      - name: Publish auto-update compatible release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          version="1.0.$SOURCE_RUN_NUMBER"
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag exists; refusing to replace a published version." >&2
+            exit 1
+          fi
+          cat > release-notes.md <<EOF
+          Unofficial personal NuvioTV fork, build $version. Upstream version is maintained independently.
+
+          - Recently Watched poster grid and Saved Library watch-date sorting are retained.
+          - Configure your own TMDB v3 key under Settings > TMDB for cast, actor photos and recommendations. The key is encrypted on-device, not embedded in the APK. Optional Nuvio Cloud credential sync is available per profile; enable it on each TV.
+          - Private upstream tracking/provider credentials are not included; other integrations may require additional configuration.
+          - Official public Nuvio Cloud configuration retained; physical TV QR login and sync still require testing.
+          - Separate package com.nuviodebug.com and the permanent fork signing certificate.
+          - Built-in updater checks only alexxx123123/NuvioTV releases; newer compatible builds install with Android's approval.
+          - The previous debug test APK used a different signing key and must be removed once if Android refuses the transition. Keep the original official NuvioTV app installed.
+          - CI regression tests passed ([build run](https://github.com/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID)); APK signature, package, version, and checksum verified.
+          - GPL-3.0 source: https://github.com/$GITHUB_REPOSITORY/tree/$SOURCE_SHA
+          EOF
+          gh release create "$tag" NuvioTV-fork-universal.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
+            --target "$SOURCE_SHA" --title "Unofficial NuvioTV Watch History fork $version" \
+            --notes-file release-notes.md --latest
+
+, cert, re.M | re.I)
+          signers = [s.replace(':','').lower() for s in signers]
+          assert signers == [os.environ['EXPECTED_CERT_SHA256']], f'Unexpected APK signer fingerprints: {signers}'
+          package_line = next((line for line in pathlib.Path('badging.txt').read_text().splitlines() if line.startswith('package:')), '')
+          fields = dict(re.findall(r"(\w+)='([^']*)'", package_line))
+          n = int(os.environ['SOURCE_RUN_NUMBER'])
+          expected = {'name': 'com.nuviodebug.com', 'versionCode': str(200000 + n), 'versionName': f'1.0.{n}'}
+          assert all(fields.get(k) == v for k,v in expected.items()), f'APK identity mismatch: {fields}; expected: {expected}'
+          print('Verified APK identity and pinned signer:', expected)
+          PY
+          sha256sum NuvioTV-fork-universal.apk | tee SHA256SUMS.txt
       - name: Publish auto-update compatible release
         env:
           GH_TOKEN: ${{ github.token }}
