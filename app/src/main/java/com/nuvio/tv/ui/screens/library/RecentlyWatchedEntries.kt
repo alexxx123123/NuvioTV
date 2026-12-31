@@ -17,7 +17,10 @@ internal data class RecentlyWatchedEntry(
     val addonBaseUrl: String?,
     val poster: String? = null
 ) {
-    val key: String get() = "${contentId.length}:$contentId:$season:$episode"
+    val key: String get() {
+        val (type, id) = recentTitleKey(contentType, contentId)
+        return "${type.length}:$type:${id.length}:$id:$season:$episode"
+    }
 }
 
 internal fun recentlyWatchedEntries(
@@ -28,13 +31,16 @@ internal fun recentlyWatchedEntries(
     fun offer(entry: RecentlyWatchedEntry) {
         if (entry.contentId.isBlank()) return
         val previous = entries[entry.key]
-        if (previous == null || entry.watchedAt > previous.watchedAt ||
+        val incomingWins = previous == null || entry.watchedAt > previous.watchedAt ||
             (entry.watchedAt == previous.watchedAt && entry.completed && !previous.completed)
-        ) {
-            entries[entry.key] = entry.copy(poster = entry.poster ?: previous?.poster)
-        } else if (previous.poster.isNullOrBlank() && !entry.poster.isNullOrBlank()) {
-            entries[entry.key] = previous.copy(poster = entry.poster)
-        }
+        val latest = if (incomingWins) entry else checkNotNull(previous)
+        val older = if (incomingWins) previous else entry
+        entries[entry.key] = latest.copy(
+            title = latest.title.ifBlank { older?.title.orEmpty() },
+            poster = latest.poster?.takeIf { it.isNotBlank() } ?: older?.poster,
+            episodeTitle = latest.episodeTitle?.takeIf { it.isNotBlank() } ?: older?.episodeTitle,
+            addonBaseUrl = latest.addonBaseUrl?.takeIf { it.isNotBlank() } ?: older?.addonBaseUrl
+        )
     }
     // Prefer actual watched records to progress at the same timestamp.
     watched.forEach { item ->
@@ -66,3 +72,17 @@ internal fun recentTitleKey(type: String, id: String): Pair<String, String> =
 internal fun latestWatchTimes(entries: List<RecentlyWatchedEntry>): Map<Pair<String, String>, Long> =
     entries.groupingBy { recentTitleKey(it.contentType, it.contentId) }
         .fold(0L) { latest, entry -> maxOf(latest, entry.watchedAt) }
+
+
+// Only match IDs that the saved item's provider explicitly supplies. Do not infer from titles.
+internal fun savedTitleKeys(entry: com.nuvio.tv.domain.model.LibraryEntry): Set<Pair<String, String>> =
+    buildSet {
+        add(recentTitleKey(entry.type, entry.id))
+        entry.imdbId?.takeIf { it.isNotBlank() }?.let { add(recentTitleKey(entry.type, it)) }
+        entry.tmdbId?.let { add(recentTitleKey(entry.type, "tmdb:$it")) }
+    }
+
+internal fun latestSavedWatchTime(
+    entry: com.nuvio.tv.domain.model.LibraryEntry,
+    times: Map<Pair<String, String>, Long>
+): Long = savedTitleKeys(entry).maxOfOrNull { times[it] ?: 0L } ?: 0L

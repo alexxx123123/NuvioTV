@@ -60,6 +60,26 @@ class ReleaseSelectorTest {
         assertEquals(listOf("1.1.0"), selected.map { it.tagName })
     }
 
+    @Test
+    fun `fork ignores trial assets, prereleases and mismatched download URLs`() {
+        fun signed(tag: String) = release(tag).copy(
+            assets = listOf(com.nuvio.tv.data.remote.dto.GitHubAssetDto(
+                name = "NuvioTV-fork-universal.apk",
+                browserDownloadUrl = "https://github.com/alexxx123123/NuvioTV/releases/download/$tag/NuvioTV-fork-universal.apk"
+            ))
+        )
+        val releases = listOf(
+            release("v1.2.0"),
+            signed("v1.0.9").copy(prerelease = true),
+            signed("v1.0.8").copy(assets = listOf(com.nuvio.tv.data.remote.dto.GitHubAssetDto(
+                "NuvioTV-fork-universal.apk", "https://example.invalid/fake.apk"
+            ))),
+            signed("v1.0.7"), signed("v1.0.6")
+        )
+        assertEquals(listOf("v1.0.7", "v1.0.6"),
+            ReleaseSelector.eligibleReleases(releases, UpdateChannel.BETA, forkOnly = true).map { it.tagName })
+    }
+
     private fun release(
         tag: String,
         name: String = tag,
@@ -72,3 +92,4 @@ class ReleaseSelectorTest {
         prerelease = prerelease
     )
 }
+

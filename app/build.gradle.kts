@@ -273,6 +273,11 @@ android {
                 signingConfigs.getByName("release")
             }
 
+            // CI-only placeholder credentials are not usable by a distributed fork.
+            if (forkBuild) {
+                buildConfigField("String", "TRAKT_CLIENT_ID", buildConfigString(""))
+                buildConfigField("String", "TRAKT_CLIENT_SECRET", buildConfigString(""))
+            }
             buildConfigField("boolean", "IS_DEBUG_BUILD", "false")
             buildConfigField("String", "SENTRY_ENVIRONMENT", buildConfigString("production"))
 
@@ -672,3 +677,4 @@ dependencies {
 extra["usenetSdkDirectory"] = android.sdkDirectory.absolutePath
 extra["usenetNdkVersion"] = android.ndkVersion
 apply(from = rootProject.file("native/usenet/android.gradle.kts"))
+

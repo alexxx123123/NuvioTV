@@ -8,6 +8,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.tv.material3.Button
+import androidx.tv.material3.Text
+import com.nuvio.tv.ui.components.NuvioDialog
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,6 +62,9 @@ fun TmdbSettingsContent(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var showForkKeyDialog by remember { mutableStateOf(false) }
+    val forkKeyConfigured by viewModel.forkKeyConfigured.collectAsStateWithLifecycle()
+    val forkKeyMessage by viewModel.forkKeyMessage.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -92,6 +103,17 @@ fun TmdbSettingsContent(
                                     Modifier
                                 })
                     )
+                }
+
+                if (com.nuvio.tv.BuildConfig.FORK_BUILD) {
+                    item(key = "fork_tmdb_api_key") {
+                        SettingsActionRow(
+                            title = "TMDB API key",
+                            subtitle = forkKeyMessage ?: "Use your own TMDB v3 API key for credits, artwork and recommendations.",
+                            value = if (forkKeyConfigured) "Key saved" else "Not configured",
+                            onClick = { showForkKeyDialog = true }
+                        )
+                    }
                 }
 
                 item(key = "tmdb_modern_home_enabled") {
@@ -266,6 +288,41 @@ fun TmdbSettingsContent(
         }
     }
 
+    if (showForkKeyDialog) {
+        var apiKey by remember { mutableStateOf("") }
+        NuvioDialog(
+            onDismiss = { showForkKeyDialog = false },
+            title = "TMDB API key",
+            subtitle = "Get a free v3 API key from themoviedb.org/settings/api. It stays encrypted on this TV."
+        ) {
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = { apiKey = it.trim() },
+                modifier = Modifier.fillMaxWidth(),
+                label = { androidx.compose.material3.Text("API key") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = {
+                        viewModel.saveForkKey(apiKey)
+                        showForkKeyDialog = false
+                    },
+                    enabled = com.nuvio.tv.core.tmdb.validTmdbApiKey(apiKey)
+                ) { Text("Save") }
+                if (forkKeyConfigured) {
+                    Button(onClick = {
+                        viewModel.clearForkKey()
+                        showForkKeyDialog = false
+                    }) { Text("Remove key") }
+                }
+                Button(onClick = { showForkKeyDialog = false }) { Text("Cancel") }
+            }
+        }
+    }
+
     if (showLanguageDialog) {
         LanguageSelectionDialog(
             title = stringResource(R.string.tmdb_language_dialog_title),
@@ -279,3 +336,4 @@ fun TmdbSettingsContent(
         )
     }
 }
+

@@ -194,7 +194,7 @@ class LibraryViewModel @Inject constructor(
 
     internal val historyProfileId = profileManager.activeProfileId
 
-    // Only collected while the Recently Watched Library tab is visible. Use the profile-specific
+    // Collected while the history tab is visible or the watch-date sort is selected. Use the profile-specific
     // readiness signal so a newly selected profile does not initially display the old provider.
     @OptIn(ExperimentalCoroutinesApi::class)
     internal fun observeRecentlyWatched(profileId: Int): Flow<List<RecentlyWatchedEntry>?> =
@@ -375,9 +375,16 @@ class LibraryViewModel @Inject constructor(
         entry.poster?.takeIf { it.isNotBlank() }?.let { return it }
         metaRepository.getCachedMeta(entry.contentType, entry.contentId)?.poster?.takeIf { it.isNotBlank() }?.let { return it }
         return try {
-            val result = metaRepository.getMetaFromAllAddons(entry.contentType, entry.contentId, entry.addonBaseUrl)
+            // This caller needs the actual metadata, so do not pass sourceAddonBaseUrl:
+            // the repository treats a matching source as already sufficient and skips the fetch.
+            val result = metaRepository.getMetaFromAllAddons(entry.contentType, entry.contentId)
                 .first { it !is com.nuvio.tv.core.network.NetworkResult.Loading }
-            (result as? com.nuvio.tv.core.network.NetworkResult.Success)?.data?.poster
+            val poster = (result as? com.nuvio.tv.core.network.NetworkResult.Success)?.data?.poster
+            if (!poster.isNullOrBlank()) poster else entry.addonBaseUrl?.let { url ->
+                val fallback = metaRepository.getMeta(url, entry.contentType, entry.contentId)
+                    .first { it !is com.nuvio.tv.core.network.NetworkResult.Loading }
+                (fallback as? com.nuvio.tv.core.network.NetworkResult.Success)?.data?.poster
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -1120,7 +1127,7 @@ class LibraryViewModel @Inject constructor(
                 watchedFiltered
             }
             LibrarySortOption.RECENTLY_WATCHED -> watchedFiltered.sortedWith(
-                compareByDescending<LibraryEntry> { recentWatchTimes[recentTitleKey(it.type, it.id)] ?: 0L }
+                compareByDescending<LibraryEntry> { latestSavedWatchTime(it, recentWatchTimes) }
                     .thenByDescending { it.listedAt }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name.ifBlank { it.id } }
                     .thenBy { it.id }

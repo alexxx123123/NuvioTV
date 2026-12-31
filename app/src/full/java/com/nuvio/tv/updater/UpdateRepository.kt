@@ -19,7 +19,7 @@ class UpdateRepository @Inject constructor(
             val owner = BuildConfig.GITHUB_OWNER
             val repo = BuildConfig.GITHUB_REPO
 
-            val releases = when (channel) {
+            val releases = when (if (BuildConfig.FORK_BUILD) UpdateChannel.BETA else channel) {
                 UpdateChannel.STABLE -> {
                     val response = gitHubReleaseApi.getLatestRelease(owner = owner, repo = repo)
                     if (!response.isSuccessful) {
@@ -36,9 +36,10 @@ class UpdateRepository @Inject constructor(
                 }
             }
             val releaseWithAsset = ReleaseSelector
-                .eligibleReleases(releases, channel)
+                .eligibleReleases(releases, channel, forkOnly = BuildConfig.FORK_BUILD)
                 .firstNotNullOfOrNull { release ->
-                    AbiSelector.chooseBestApkAsset(release.assets)?.let { asset ->
+                    (if (BuildConfig.FORK_BUILD) ReleaseSelector.forkAsset(release)
+                    else AbiSelector.chooseBestApkAsset(release.assets))?.let { asset ->
                         release to asset
                     }
                 }
@@ -61,3 +62,4 @@ class UpdateRepository @Inject constructor(
         }
     }
 }
+

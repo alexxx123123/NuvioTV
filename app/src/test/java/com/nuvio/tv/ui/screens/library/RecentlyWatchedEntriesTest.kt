@@ -79,6 +79,48 @@ class RecentlyWatchedEntriesTest {
         assertEquals(null, times[recentTitleKey("movie", "never")])
     }
 
+    @Test
+    fun `movie and whole show using the same provider ID remain separate`() {
+        val rows = recentlyWatchedEntries(
+            listOf(
+                WatchedItem("tmdb:5", "movie", "Movie", watchedAt = 20),
+                WatchedItem("tmdb:5", "series", "Series", watchedAt = 30)
+            ), emptyList()
+        )
+        assertEquals(2, rows.size)
+        assertEquals(2, rows.map { it.key }.distinct().size)
+    }
+
+    @Test
+    fun `completion retains the episode name and source when available`() {
+        val rows = recentlyWatchedEntries(
+            listOf(WatchedItem("show", "series", "Show", 1, 2, 30)),
+            listOf(progress(20, 50).copy(
+                contentId = "show", contentType = "tv", season = 1, episode = 2,
+                episodeTitle = "Episode title", addonBaseUrl = "https://example.invalid"
+            ))
+        )
+        assertEquals(1, rows.size)
+        assertTrue(rows.single().completed)
+        assertEquals("Episode title", rows.single().episodeTitle)
+        assertEquals("https://example.invalid", rows.single().addonBaseUrl)
+    }
+
+    @Test
+    fun `saved sort matches explicit IMDB and TMDB aliases without confusing movies and series`() {
+        val item = com.nuvio.tv.domain.model.LibraryEntry(
+            id = "tmdb:8", type = "movie", name = "Title", poster = null,
+            background = null, logo = null, description = null, releaseInfo = null,
+            imdbRating = null, genres = emptyList(), addonBaseUrl = null,
+            imdbId = "tt0000008", tmdbId = 8
+        )
+        val times = mapOf(recentTitleKey("movie", "tt0000008") to 30L,
+            recentTitleKey("movie", "tmdb:8") to 20L,
+            recentTitleKey("series", "tmdb:8") to 99L)
+        assertEquals(30L, latestSavedWatchTime(item, times))
+        assertEquals(0L, latestSavedWatchTime(item.copy(id = "tmdb:9", imdbId = null, tmdbId = 9), times))
+    }
+
     private fun progress(time: Long, percent: Int) = WatchProgress(
         contentId = "movie", contentType = "movie", name = "Movie",
         poster = null, backdrop = null, logo = null, videoId = "movie",

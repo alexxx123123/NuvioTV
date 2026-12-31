@@ -314,10 +314,24 @@ object NetworkModule {
     @Provides
     @Singleton
     @Named("tmdb")
-    fun provideTmdbRetrofit(okHttpClient: OkHttpClient, moshi: Moshi): Retrofit =
+    fun provideTmdbRetrofit(
+        okHttpClient: OkHttpClient,
+        moshi: Moshi,
+        forkKeyStore: com.nuvio.tv.core.tmdb.TmdbForkKeyStore
+    ): Retrofit =
         Retrofit.Builder()
             .baseUrl("https://api.themoviedb.org/3/")
-            .client(okHttpClient)
+            .client(if (!BuildConfig.FORK_BUILD) okHttpClient else okHttpClient.newBuilder()
+                // Never place the user's API key in HTTP logs, breadcrumbs, or URL disk cache.
+                .cache(null)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .apply {
+                    interceptors().removeAll { it is HttpLoggingInterceptor || it is SentryNetworkBreadcrumbInterceptor }
+                }
+                .addInterceptor { chain ->
+                    chain.proceed(com.nuvio.tv.core.tmdb.withForkTmdbKey(chain.request(), forkKeyStore.get()))
+                }.build())
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
 
@@ -570,3 +584,4 @@ object NetworkModule {
     fun provideSeriesGraphApi(@Named("seriesGraph") retrofit: Retrofit): SeriesGraphApi =
         retrofit.create(SeriesGraphApi::class.java)
 }
+

@@ -152,7 +152,9 @@ jobs:
           cat > release-notes.md <<EOF
           Unofficial personal NuvioTV fork, build $version. Upstream version is maintained independently.
 
-          - Recently Watched and Watch History are retained.
+          - Recently Watched poster grid and Saved Library watch-date sorting are retained.
+          - Configure your own TMDB v3 key under Settings > TMDB for cast, actor photos and recommendations. The key is stored on-device, not embedded in the APK.
+          - Private upstream tracking/provider credentials are not included; other integrations may require additional configuration.
           - Official public Nuvio Cloud configuration retained; physical TV QR login and sync still require testing.
           - Separate package com.nuviodebug.com and the permanent fork signing certificate.
           - Built-in updater checks only alexxx123123/NuvioTV releases; newer compatible builds install with Android's approval.
@@ -163,3 +165,4 @@ jobs:
           gh release create "$tag" NuvioTV-fork-universal.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "Unofficial NuvioTV Watch History fork $version" \
             --notes-file release-notes.md --latest
+

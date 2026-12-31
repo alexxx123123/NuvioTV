@@ -179,8 +179,8 @@ fun LibraryScreen(
         LibraryViewMode.entries.filter { it != LibraryViewMode.Servers || hasServers }
     }
     val viewMode = selectedViewMode.takeIf { it in viewModes } ?: LibraryViewMode.Saved
+    val profileId by viewModel.historyProfileId.collectAsState()
     val recentHistory = if (viewMode == LibraryViewMode.RecentlyWatched) {
-        val profileId by viewModel.historyProfileId.collectAsState()
         key(profileId) {
             val history by remember(profileId) { viewModel.observeRecentlyWatched(profileId) }
                 .collectAsState(initial = null)
@@ -198,18 +198,21 @@ fun LibraryScreen(
         mutableStateOf(serversViewModel.focusedShelfKey?.let { key -> serversViewModel.focusedIndexes[key]?.let { key to it } })
     }
     // Only read this in effects and focus callbacks, never on every grid recomposition.
-    var lastFocusedPosterKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastFocusedPosterKey by rememberSaveable(profileId) { mutableStateOf<String?>(null) }
+    var handledSortVersion by remember(viewModel) { mutableStateOf(uiState.sortSelectionVersion) }
     val visibleItemKeys = remember(viewMode, uiState.visibleItems, recentHistory) {
         if (viewMode == LibraryViewMode.RecentlyWatched) recentHistory.orEmpty().map { "history:${it.key}" }
         else uiState.visibleItems.map { "${it.type}:${it.id}" }
     }
     val savedByTitle = remember(uiState.allItems) {
-        uiState.allItems.associateBy { recentTitleKey(it.type, it.id) }
+        buildMap<Pair<String, String>, com.nuvio.tv.domain.model.LibraryEntry> {
+            uiState.allItems.forEach { item -> savedTitleKeys(item).forEach { key -> if (key !in this) put(key, item) } }
+        }
     }
     val visibleItemIndexByKey = remember(visibleItemKeys) {
         visibleItemKeys.withIndex().associate { (index, key) -> key to index }
     }
-    val posterFocusRequesters = remember(visibleItemKeys) {
+    val posterFocusRequesters = remember(profileId, viewMode) {
         mutableMapOf<String, FocusRequester>()
     }
     val layoutDirection = LocalLayoutDirection.current
@@ -260,7 +263,8 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(uiState.isLoading, uiState.sourceMode, uiState.listTabs.size) {
+    LaunchedEffect(uiState.isLoading, uiState.sourceMode, uiState.listTabs.size, viewMode, recentHistory != null) {
+        if (viewMode == LibraryViewMode.RecentlyWatched && recentHistory == null && lastFocusedPosterKey?.startsWith("history:") == true) return@LaunchedEffect
         if (!uiState.isLoading && pendingPrimaryFocus && viewMode == LibraryViewMode.Servers && serverFocusTarget != null) {
             pendingPrimaryFocus = false
         }
@@ -276,7 +280,10 @@ fun LibraryScreen(
             var focused = false
             if (restoreIndex != null && restoreRequester != null) {
                 if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
-                    runCatching { gridState.scrollToItem(restoreIndex) }
+                    runCatching {
+                        val headerCount = if (viewMode == LibraryViewMode.RecentlyWatched) 2 else 0
+                        gridState.scrollToItem(restoreIndex + headerCount)
+                    }
                 }
                 focused = requestLibraryFocus { restoreRequester.requestFocus() }
             }
@@ -287,8 +294,10 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(uiState.sortSelectionVersion, firstVisiblePosterKey) {
-        if (viewMode == LibraryViewMode.RecentlyWatched || uiState.sortSelectionVersion <= 0L) return@LaunchedEffect
+    LaunchedEffect(uiState.sortSelectionVersion, viewMode) {
+        if (viewMode != LibraryViewMode.Saved || uiState.sortSelectionVersion <= 0L ||
+            handledSortVersion == uiState.sortSelectionVersion) return@LaunchedEffect
+        handledSortVersion = uiState.sortSelectionVersion
         val targetKey = firstVisiblePosterKey ?: return@LaunchedEffect
         runCatching { gridState.scrollToItem(0) }
         val targetRequester = posterFocusRequesters.getOrPut(targetKey) { FocusRequester() }
@@ -398,8 +407,11 @@ fun LibraryScreen(
                 selectedMode = viewMode,
                 primaryFocusRequester = primaryFocusRequester,
                 onSelected = { mode ->
-                    selectedViewMode = mode
-                    expandedPicker = null
+                    if (mode != viewMode) {
+                        selectedViewMode = mode
+                        expandedPicker = null
+                        scope.launch { gridState.scrollToItem(0) }
+                    }
                 },
                 // Refresh belongs to the cloud view only, pinned right in line with the tabs.
                 trailing = if (viewMode == LibraryViewMode.Cloud) {
@@ -561,11 +573,12 @@ fun LibraryScreen(
                 ) { entry ->
                     val focusKey = "history:${entry.key}"
                     val saved = savedByTitle[recentTitleKey(entry.contentType, entry.contentId)]
+                    val sourceUrl = entry.addonBaseUrl ?: saved?.addonBaseUrl
                     var poster by remember(entry.poster, saved?.poster, entry.contentId, entry.contentType) {
                         mutableStateOf(entry.poster?.takeIf { it.isNotBlank() } ?: saved?.poster?.takeIf { it.isNotBlank() })
                     }
-                    LaunchedEffect(entry.contentId, entry.contentType, entry.poster, saved?.poster) {
-                        if (poster.isNullOrBlank()) poster = viewModel.historyPoster(entry)
+                    LaunchedEffect(entry.contentId, entry.contentType, entry.poster, saved?.poster, sourceUrl) {
+                        if (poster.isNullOrBlank()) poster = viewModel.historyPoster(entry.copy(addonBaseUrl = sourceUrl))
                     }
                     val preview = remember(entry, poster, saved) {
                         (saved?.toMetaPreview() ?: MetaPreview(
@@ -594,12 +607,15 @@ fun LibraryScreen(
                             onClick = {
                                 lastFocusedPosterKey = focusKey
                                 HeroBackdropState.update(viewModel.getCachedBackdrop(entry.contentId, entry.contentType))
-                                onNavigateToDetail(entry.contentId, entry.contentType, entry.addonBaseUrl)
+                                onNavigateToDetail(entry.contentId, entry.contentType, sourceUrl)
                             },
-                            onLongPress = {
-                                lastFocusedPosterKey = focusKey
-                                viewModel.posterOptions.show(preview, entry.addonBaseUrl)
-                            }
+                            // Poster options mutate the whole title, not one watched episode.
+                            onLongPress = if (entry.episode == null && saved?.id?.let { it == entry.contentId } != false) {
+                                {
+                                    lastFocusedPosterKey = focusKey
+                                    viewModel.posterOptions.show(preview, sourceUrl)
+                                }
+                            } else null
                         )
                         RecentlyWatchedCaption(entry)
                     }

@@ -8,6 +8,9 @@ import com.nuvio.tv.data.trailer.TrailerService
 import com.nuvio.tv.domain.model.TmdbSettings
 import com.nuvio.tv.domain.repository.MetaRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,16 +24,54 @@ class TmdbSettingsViewModel @Inject constructor(
     private val dataStore: TmdbSettingsDataStore,
     private val trailerService: TrailerService,
     private val metaRepository: MetaRepository,
-    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache
+    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache,
+    private val forkKeyStore: com.nuvio.tv.core.tmdb.TmdbForkKeyStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TmdbSettingsUiState())
     val uiState: StateFlow<TmdbSettingsUiState> = _uiState.asStateFlow()
 
+    private val _forkKeyConfigured = MutableStateFlow(false)
+    val forkKeyConfigured = _forkKeyConfigured.asStateFlow()
+    private val _forkKeyMessage = MutableStateFlow<String?>(null)
+    val forkKeyMessage = _forkKeyMessage.asStateFlow()
+
     init {
+        if (com.nuvio.tv.BuildConfig.FORK_BUILD) viewModelScope.launch {
+            _forkKeyConfigured.value = withContext(Dispatchers.IO) { forkKeyStore.get() != null }
+        }
         viewModelScope.launch {
             dataStore.settings.collectLatest { settings ->
                 _uiState.update { it.fromSettings(settings) }
+            }
+        }
+    }
+
+    fun saveForkKey(value: String) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { forkKeyStore.save(value) }
+                _forkKeyConfigured.value = true
+                dataStore.setEnabled(true)
+                _forkKeyMessage.value = "Key saved on this device. Restart NuvioTV to refresh metadata caches."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _forkKeyMessage.value = "Could not save the TMDB API key."
+            }
+        }
+    }
+
+    fun clearForkKey() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { forkKeyStore.clear() }
+                _forkKeyConfigured.value = false
+                _forkKeyMessage.value = "Key removed. Restart NuvioTV to clear cached metadata."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _forkKeyMessage.value = "Could not remove the TMDB API key."
             }
         }
     }
@@ -124,3 +165,4 @@ sealed class TmdbSettingsEvent {
     data class ToggleMoreLikeThis(val enabled: Boolean) : TmdbSettingsEvent()
     data class ToggleCollections(val enabled: Boolean) : TmdbSettingsEvent()
 }
+
