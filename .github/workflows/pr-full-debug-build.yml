@@ -195,6 +195,15 @@ jobs:
           print('Verified APK identity and pinned signer:', expected)
           PY
           sha256sum NuvioTV-fork-universal.apk | tee SHA256SUMS.txt
+      - name: Preserve verified signed APK for manual recovery
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: NuvioTV-fork-signed
+          path: |
+            ${{ runner.temp }}/NuvioTV-fork-universal.apk
+            ${{ runner.temp }}/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
       - name: Publish auto-update compatible release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -207,6 +216,14 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $tag exists; refusing to replace a published version." >&2
             exit 1
+          fi
+          # GITHUB_TOKEN can create a tag at the current branch tip. Recovery
+          # must only differ from the tested commit in this CI workflow file.
+          release_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/fork" --jq .object.sha)"
+          test "$release_sha" = "$GITHUB_SHA"
+          if [[ "$SOURCE_SHA" != "$release_sha" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/compare/$SOURCE_SHA...$release_sha" > release-compare.json
+            jq -e '.status == "ahead" and (.files | length == 1 and all(.[]; .filename == ".github/workflows/pr-full-debug-build.yml"))' release-compare.json
           fi
           cat > release-notes.md <<EOF
           Unofficial personal NuvioTV fork, build $version. Upstream version is maintained independently.
@@ -222,6 +239,6 @@ jobs:
           - GPL-3.0 source: https://github.com/$GITHUB_REPOSITORY/tree/$SOURCE_SHA
           EOF
           gh release create "$tag" NuvioTV-fork-universal.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
-            --target "$SOURCE_SHA" --title "Unofficial NuvioTV Watch History fork $version" \
+            --target "$release_sha" --title "Unofficial NuvioTV Watch History fork $version" \
             --notes-file release-notes.md --latest
 
