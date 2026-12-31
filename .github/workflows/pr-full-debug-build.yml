@@ -1,76 +1,81 @@
-name: PR Full Debug Build
+name: Build Watch History Cloud Test
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches: [dev]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: pr-full-debug-build-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: watch-history-cloud-test
+  cancel-in-progress: false
 
 jobs:
-  checks:
-    name: PR checks
+  build:
+    if: github.repository == 'alexxx123123/NuvioTV' && github.ref == 'refs/heads/release/watch-history-cloud-test'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
+    env:
+      NUVIO_PUBLIC_BACKEND: https://api.nuvio.tv
+      NUVIO_PUBLIC_CLIENT_KEY: sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
           persist-credentials: false
-
-      - name: Check for documentation-only changes
-        id: changes
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" HEAD -- . \
-            ':(exclude,glob)**/*.md' ':(exclude)docs/' ':(exclude)LICENSE'; then
-            echo "Documentation only. Android checks skipped." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
-        if: steps.changes.outputs.build == 'true'
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
-
-      - name: Build Full debug and run unit tests
-        if: steps.changes.outputs.build == 'true'
+      - name: Configure the documented public Nuvio Cloud client
+        shell: bash
         run: |
-          printf 'TRAKT_CLIENT_ID=ci-test\nTRAKT_CLIENT_SECRET=ci-test\n' > local.properties
-          ./gradlew -PprCi=true :app:assembleFullDebug :app:testFullDebugUnitTest --continue --stacktrace
-
+          set -euo pipefail
+          {
+            printf 'NUVIO_SUPABASE_URL=%s\n' "$NUVIO_PUBLIC_BACKEND"
+            printf 'NUVIO_SUPABASE_ANON_KEY=%s\n' "$NUVIO_PUBLIC_CLIENT_KEY"
+            printf 'AVATAR_PUBLIC_BASE_URL=%s/storage/v1/object/public/avatars\n' "$NUVIO_PUBLIC_BACKEND"
+            printf 'TRAKT_CLIENT_ID=ci-test\nTRAKT_CLIENT_SECRET=ci-test\n'
+          } > local.properties
+      - name: Check public API connectivity (no account credentials)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if curl --silent --show-error --fail --max-time 20 --retry 1 \
+            -X POST "$NUVIO_PUBLIC_BACKEND/rest/v1/rpc/health_ping" \
+            -H "apikey: $NUVIO_PUBLIC_CLIENT_KEY" -H 'Content-Type: application/json' \
+            -d '{}' | jq -e '. == true' >/dev/null; then
+            echo 'Public API health ping passed; account authentication was not tested.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '::warning::Public API health ping could not be verified. The build can still be tested on a TV.'
+            echo 'Public API health ping could not be verified.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Build Full debug APK and run unit tests
+        run: ./gradlew -PprCi=true :app:assembleFullDebug :app:testFullDebugUnitTest --continue --stacktrace
       - name: Summarize unit tests
-        if: ${{ !cancelled() && steps.changes.outputs.build == 'true' }}
+        if: ${{ !cancelled() }}
         run: python3 .github/scripts/test-results.py
-
-      - name: Name the universal APK
-        id: apk
-        if: >-
-          !cancelled() && steps.changes.outputs.build == 'true' &&
-          (success() || hashFiles('app/build/outputs/apk/full/debug/app-full-debug.apk') != '')
-        run: cp app/build/outputs/apk/full/debug/app-full-debug.apk "$RUNNER_TEMP/app-full-universal-debug.apk"
-
-      - name: Upload universal Full debug APK
-        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          path: ${{ runner.temp }}/app-full-universal-debug.apk
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload unit test reports
-        if: ${{ !cancelled() && steps.changes.outputs.build == 'true' }}
+      - name: Verify generated cloud configuration and APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib
+          expected = {
+              'SUPABASE_URL': os.environ['NUVIO_PUBLIC_BACKEND'],
+              'SUPABASE_ANON_KEY': os.environ['NUVIO_PUBLIC_CLIENT_KEY'],
+          }
+          files = list(pathlib.Path('app/build/generated').rglob('BuildConfig.java'))
+          assert any(all(f'{key} = "{value}"' in p.read_text() for key, value in expected.items()) for p in files), 'Public cloud configuration is not embedded'
+          PY
+          cp app/build/outputs/apk/full/debug/app-full-debug.apk "$RUNNER_TEMP/app-full-universal-debug.apk"
+          cd "$RUNNER_TEMP"
+          apk_signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -n "$apk_signer"
+          "$apk_signer" verify app-full-universal-debug.apk
+          sha256sum app-full-universal-debug.apk > SHA256SUMS.txt
+      - name: Upload test reports
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Full-test-reports
@@ -78,3 +83,24 @@ jobs:
             app/build/reports/tests/testFullDebugUnitTest
             app/build/test-results/testFullDebugUnitTest/*.xml
           retention-days: 7
+      - name: Publish verified APK as an unofficial prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          cat > release-notes.md <<'EOF'
+          Unofficial NuvioTV 1.2.0-beta.11 fork, for personal testing.
+
+          - Recently Watched and Watch History are retained.
+          - Configured the official Nuvio Cloud URL and the public client key documented in the Nuvio Server API: https://nuvio.tv/docs/server-api.
+          - Existing upstream authentication and sync implementation is unchanged. QR login, actual account sign-in, and cloud data sync require testing on a physical TV; no successful account login is claimed. QR/device flow is not documented as a public third-party API.
+          - No private service role key, account password, or upstream signing key is used. Trakt remains configured for CI only.
+          - Separately installed debug APK, not an official app or upstream-approved release. A prior fork debug APK may be signed differently; do not remove the official app.
+          - Source: https://github.com/alexxx123123/NuvioTV/tree/release/watch-history-cloud-test (GPL-3.0).
+          EOF
+          gh release create watch-history-cloud-test-2026-12-31 app-full-universal-debug.apk SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title 'Watch History – unofficial Cloud login test build' \
+            --notes-file release-notes.md --prerelease --latest=false
