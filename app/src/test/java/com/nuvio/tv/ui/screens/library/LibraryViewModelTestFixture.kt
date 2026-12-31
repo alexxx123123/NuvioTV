@@ -70,9 +70,10 @@ internal class LibraryViewModelTestFixture(sorter: TrackingLibrarySorter? = null
         },
         authManager = mockk<AuthManager> { every { authState } returns MutableStateFlow(AuthState.SignedOut) },
         trackingProviderRegistry = TrackingLibraryProviderRegistry(setOf(provider)),
-        watchProgressRepository = mockk<WatchProgressRepository> { every { observeWatchedMovieIds() } returns watchedMovies },
+        watchProgressRepository = mockk<WatchProgressRepository> { every { observeWatchedMovieIds() } returns watchedMovies; every { observeRemoteProgressLoaded(any<Int>()) } returns flowOf(false) },
         watchedSeriesStateHolder = mockk<WatchedSeriesStateHolder> { every { fullyWatchedSeriesIds } returns watchedSeries },
         profileManager = mockk<ProfileManager> { every { activeProfileId } returns profile },
         posterOptions = mockk(relaxed = true), context = mockk(relaxed = true)
     )
 }
+

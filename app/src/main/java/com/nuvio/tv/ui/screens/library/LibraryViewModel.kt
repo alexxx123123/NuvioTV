@@ -82,12 +82,13 @@ enum class LibrarySortOption(
     RELEASED_DESC("released_desc", R.string.library_sort_released_desc),
     RELEASED_ASC("released_asc", R.string.library_sort_released_asc),
     TITLE_ASC("title_asc", R.string.library_sort_title_asc),
-    TITLE_DESC("title_desc", R.string.library_sort_title_desc);
+    TITLE_DESC("title_desc", R.string.library_sort_title_desc),
+    RECENTLY_WATCHED("recently_watched", R.string.library_recently_watched);
 
     companion object {
-        val TrackingOptions = listOf(DEFAULT, ADDED_DESC, ADDED_ASC, TITLE_ASC, TITLE_DESC)
-        val MdbListOptions = listOf(DEFAULT, ADDED_DESC, ADDED_ASC, RELEASED_DESC, RELEASED_ASC, TITLE_ASC, TITLE_DESC)
-        val LocalOptions = listOf(ADDED_DESC, ADDED_ASC, TITLE_ASC, TITLE_DESC)
+        val TrackingOptions = listOf(DEFAULT, ADDED_DESC, ADDED_ASC, TITLE_ASC, TITLE_DESC, RECENTLY_WATCHED)
+        val MdbListOptions = listOf(DEFAULT, ADDED_DESC, ADDED_ASC, RELEASED_DESC, RELEASED_ASC, TITLE_ASC, TITLE_DESC, RECENTLY_WATCHED)
+        val LocalOptions = listOf(ADDED_DESC, ADDED_ASC, TITLE_ASC, TITLE_DESC, RECENTLY_WATCHED)
     }
 }
 
@@ -143,6 +144,7 @@ data class LibraryUiState(
     val selectedGenre: String? = null,
     val selectedYear: String? = null,
     val selectedWatchedFilter: LibraryWatchedFilter = LibraryWatchedFilter.ALL,
+    val recentWatchTimes: Map<Pair<String, String>, Long> = emptyMap(),
     val watchedMovieIds: Set<String> = emptySet(),
     val watchedSeriesIds: Set<String> = emptySet(),
     val isNuvioAccount: Boolean = false,
@@ -222,6 +224,7 @@ class LibraryViewModel @Inject constructor(
         observeLayoutPreferences()
         observeLibraryData()
         observeProviderSortOrder()
+        observeRecentWatchSort()
         viewModelScope.launch {
             profileManager.activeProfileId.collect { profileId ->
                 if (selectedSortOverride?.first != profileId) selectedSortOverride = null
@@ -343,6 +346,42 @@ class LibraryViewModel @Inject constructor(
         }
         viewModelScope.launch {
             if (profileManager.activeProfileId.value == profileId) libraryPreferences.setSortOption(option.key)
+        }
+    }
+
+    private fun observeRecentWatchSort() {
+        viewModelScope.launch {
+            combine(profileManager.activeProfileId, uiState.map { it.selectedSortOption }.distinctUntilChanged()) { profile, sort ->
+                profile to sort
+            }.distinctUntilChanged().collectLatest { (profile, sort) ->
+                _uiState.update { state ->
+                    if (state.recentWatchTimes.isEmpty()) state
+                    else state.copy(recentWatchTimes = emptyMap()).withVisibleItems()
+                }
+                if (sort != LibrarySortOption.RECENTLY_WATCHED) return@collectLatest
+                observeRecentlyWatched(profile).collect { history ->
+                    if (profileManager.activeProfileId.value != profile) return@collect
+                    val times = latestWatchTimes(history.orEmpty())
+                    _uiState.update { state ->
+                        if (state.selectedSortOption != sort || state.recentWatchTimes == times) state
+                        else state.copy(recentWatchTimes = times).withVisibleItems()
+                    }
+                }
+            }
+        }
+    }
+
+    internal suspend fun historyPoster(entry: RecentlyWatchedEntry): String? {
+        entry.poster?.takeIf { it.isNotBlank() }?.let { return it }
+        metaRepository.getCachedMeta(entry.contentType, entry.contentId)?.poster?.takeIf { it.isNotBlank() }?.let { return it }
+        return try {
+            val result = metaRepository.getMetaFromAllAddons(entry.contentType, entry.contentId, entry.addonBaseUrl)
+                .first { it !is com.nuvio.tv.core.network.NetworkResult.Loading }
+            (result as? com.nuvio.tv.core.network.NetworkResult.Success)?.data?.poster
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -1080,6 +1119,12 @@ class LibraryViewModel @Inject constructor(
                 }
                 watchedFiltered
             }
+            LibrarySortOption.RECENTLY_WATCHED -> watchedFiltered.sortedWith(
+                compareByDescending<LibraryEntry> { recentWatchTimes[recentTitleKey(it.type, it.id)] ?: 0L }
+                    .thenByDescending { it.listedAt }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name.ifBlank { it.id } }
+                    .thenBy { it.id }
+            )
             LibrarySortOption.TITLE_ASC -> watchedFiltered
                 .map { entry -> entry to titleSortKey(entry.name.ifBlank { entry.id }) }
                 .sortedWith(
@@ -1202,3 +1247,4 @@ private val LEADING_ARTICLE_REGEX = Regex("^(the|an|a)\\s+", RegexOption.IGNORE_
 
 private fun titleSortKey(title: String): String =
     title.trim().replace(LEADING_ARTICLE_REGEX, "").lowercase(Locale.ROOT)
+

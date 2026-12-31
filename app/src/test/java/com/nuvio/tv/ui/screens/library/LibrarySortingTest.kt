@@ -189,7 +189,8 @@ class LibrarySortingTest {
             LibrarySortOption.RELEASED_DESC to listOf("The Alpha", "Bravo", "Zulu"),
             LibrarySortOption.RELEASED_ASC to listOf("Zulu", "Bravo", "The Alpha"),
             LibrarySortOption.TITLE_ASC to listOf("The Alpha", "Bravo", "Zulu"),
-            LibrarySortOption.TITLE_DESC to listOf("Zulu", "Bravo", "The Alpha")
+            LibrarySortOption.TITLE_DESC to listOf("Zulu", "Bravo", "The Alpha"),
+            LibrarySortOption.RECENTLY_WATCHED to listOf("The Alpha", "Bravo", "Zulu")
         )
         assertEquals(expected.keys.toList(), f.viewModel.uiState.value.availableSortOptions)
         for ((option, names) in expected) {
@@ -324,3 +325,4 @@ class LibrarySortingTest {
     }
 
 }
+

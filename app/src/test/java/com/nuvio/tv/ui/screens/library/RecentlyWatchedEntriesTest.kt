@@ -52,6 +52,33 @@ class RecentlyWatchedEntriesTest {
         assertEquals(listOf(20L, 0L), rows.map { it.watchedAt })
     }
 
+    @Test
+    fun posterFromProgressSurvivesCompletedHistoryTie() {
+        val rows = recentlyWatchedEntries(
+            listOf(WatchedItem("movie", "movie", "Movie", watchedAt = 10)),
+            listOf(progress(10, 50).copy(poster = "https://example.com/poster.jpg"))
+        )
+        assertTrue(rows.single().completed)
+        assertEquals("https://example.com/poster.jpg", rows.single().poster)
+    }
+
+    @Test
+    fun recentTitleSortUsesLatestEpisodeAndKeepsMovieAndSeriesSeparate() {
+        val rows = recentlyWatchedEntries(
+            listOf(
+                WatchedItem("shared", "movie", "Movie", watchedAt = 20),
+                WatchedItem("shared", "series", "Show", 1, 1, 30),
+                WatchedItem("shared", "series", "Show", 1, 2, 40)
+            ),
+            listOf(progress(50, 20).copy(contentId = "other"))
+        )
+        val times = latestWatchTimes(rows)
+        assertEquals(40L, times[recentTitleKey("tv", "shared")])
+        assertEquals(20L, times[recentTitleKey("movie", "shared")])
+        assertEquals(50L, times[recentTitleKey("movie", "other")])
+        assertEquals(null, times[recentTitleKey("movie", "never")])
+    }
+
     private fun progress(time: Long, percent: Int) = WatchProgress(
         contentId = "movie", contentType = "movie", name = "Movie",
         poster = null, backdrop = null, logo = null, videoId = "movie",
@@ -59,3 +86,4 @@ class RecentlyWatchedEntriesTest {
         duration = 100, lastWatched = time
     )
 }
+

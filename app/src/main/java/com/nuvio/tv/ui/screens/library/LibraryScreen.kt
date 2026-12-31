@@ -95,6 +95,9 @@ import com.nuvio.tv.core.cloud.CloudLibraryPlaybackInfo
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.domain.model.PosterShape
+import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.ui.screens.ambient.LocalAmbientIdleController
 import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.ui.components.EmptyScreenState
 import com.nuvio.tv.ui.components.GridContentCard
@@ -196,8 +199,12 @@ fun LibraryScreen(
     }
     // Only read this in effects and focus callbacks, never on every grid recomposition.
     var lastFocusedPosterKey by rememberSaveable { mutableStateOf<String?>(null) }
-    val visibleItemKeys = remember(uiState.visibleItems) {
-        uiState.visibleItems.map { "${it.type}:${it.id}" }
+    val visibleItemKeys = remember(viewMode, uiState.visibleItems, recentHistory) {
+        if (viewMode == LibraryViewMode.RecentlyWatched) recentHistory.orEmpty().map { "history:${it.key}" }
+        else uiState.visibleItems.map { "${it.type}:${it.id}" }
+    }
+    val savedByTitle = remember(uiState.allItems) {
+        uiState.allItems.associateBy { recentTitleKey(it.type, it.id) }
     }
     val visibleItemIndexByKey = remember(visibleItemKeys) {
         visibleItemKeys.withIndex().associate { (index, key) -> key to index }
@@ -335,11 +342,8 @@ fun LibraryScreen(
             .fillMaxSize()
             .background(NuvioTheme.colors.Background)
             .restoreGridFocus {
-                if (viewMode == LibraryViewMode.RecentlyWatched) primaryFocusRequester
-                else {
-                    val key = lastFocusedPosterKey?.takeIf { it in visibleItemIndexByKey } ?: firstVisibleCardKey
-                    key?.let { posterFocusRequesters[it] }
-                }
+                val key = lastFocusedPosterKey?.takeIf { it in visibleItemIndexByKey } ?: firstVisibleCardKey
+                key?.let { posterFocusRequesters[it] } ?: primaryFocusRequester.takeIf { viewMode == LibraryViewMode.RecentlyWatched }
             }
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
@@ -553,11 +557,51 @@ fun LibraryScreen(
             } else {
                 items(
                     items = recentHistory,
-                    key = { "history:${it.key}" },
-                    span = { GridItemSpan(maxLineSpan) }
+                    key = { "history:${it.key}" }
                 ) { entry ->
-                    RecentlyWatchedRow(entry) {
-                        onNavigateToDetail(entry.contentId, entry.contentType, entry.addonBaseUrl)
+                    val focusKey = "history:${entry.key}"
+                    val saved = savedByTitle[recentTitleKey(entry.contentType, entry.contentId)]
+                    var poster by remember(entry.poster, saved?.poster, entry.contentId, entry.contentType) {
+                        mutableStateOf(entry.poster?.takeIf { it.isNotBlank() } ?: saved?.poster?.takeIf { it.isNotBlank() })
+                    }
+                    LaunchedEffect(entry.contentId, entry.contentType, entry.poster, saved?.poster) {
+                        if (poster.isNullOrBlank()) poster = viewModel.historyPoster(entry)
+                    }
+                    val preview = remember(entry, poster, saved) {
+                        (saved?.toMetaPreview() ?: MetaPreview(
+                            id = entry.contentId,
+                            type = ContentType.fromString(entry.contentType),
+                            rawType = entry.contentType,
+                            name = entry.title.ifBlank { entry.contentId },
+                            poster = poster,
+                            posterShape = PosterShape.POSTER,
+                            background = null,
+                            logo = null,
+                            description = null,
+                            releaseInfo = null,
+                            imdbRating = null,
+                            genres = emptyList()
+                        )).copy(poster = poster, posterShape = PosterShape.POSTER)
+                    }
+                    Column {
+                        GridContentCard(
+                            item = preview,
+                            posterCardStyle = posterCardStyle,
+                            isWatched = entry.completed,
+                            showLabel = true,
+                            focusRequester = posterFocusRequesters.getOrPut(focusKey) { FocusRequester() },
+                            onFocused = { lastFocusedPosterKey = focusKey },
+                            onClick = {
+                                lastFocusedPosterKey = focusKey
+                                HeroBackdropState.update(viewModel.getCachedBackdrop(entry.contentId, entry.contentType))
+                                onNavigateToDetail(entry.contentId, entry.contentType, entry.addonBaseUrl)
+                            },
+                            onLongPress = {
+                                lastFocusedPosterKey = focusKey
+                                viewModel.posterOptions.show(preview, entry.addonBaseUrl)
+                            }
+                        )
+                        RecentlyWatchedCaption(entry)
                     }
                 }
             }
@@ -824,52 +868,35 @@ private fun LibraryViewModeRow(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun RecentlyWatchedRow(entry: RecentlyWatchedEntry, onClick: () -> Unit) {
-    val time = remember(entry.watchedAt) {
+private fun RecentlyWatchedCaption(entry: RecentlyWatchedEntry) {
+    val date = remember(entry.watchedAt) {
         entry.watchedAt.takeIf { it > 0L }?.let {
-            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))
+            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))
         }
     }
-    Button(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        colors = ButtonDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            contentColor = NuvioTheme.colors.TextPrimary
+    if (entry.season != null && entry.episode != null) {
+        Text(
+            text = stringResource(R.string.library_recently_watched_episode, entry.season, entry.episode) +
+                (entry.episodeTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+            style = MaterialTheme.typography.bodySmall,
+            color = NuvioTheme.colors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = entry.title.ifBlank { entry.contentId },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (entry.season != null && entry.episode != null) {
-                    Text(
-                        text = stringResource(R.string.library_recently_watched_episode, entry.season, entry.episode) +
-                            (entry.episodeTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Text(
-                text = time ?: stringResource(R.string.library_recently_watched_unknown_date),
-                style = MaterialTheme.typography.bodySmall
-            )
-            Text(
-                text = if (entry.completed) stringResource(R.string.library_recently_watched_completed)
-                else stringResource(R.string.library_recently_watched_progress, entry.percent ?: 0),
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
     }
+    Text(
+        text = if (entry.completed) stringResource(R.string.library_recently_watched_completed)
+        else stringResource(R.string.library_recently_watched_progress, entry.percent ?: 0),
+        style = MaterialTheme.typography.bodySmall,
+        color = NuvioTheme.colors.TextSecondary,
+        maxLines = 1
+    )
+    Text(
+        text = date ?: stringResource(R.string.library_recently_watched_unknown_date),
+        style = MaterialTheme.typography.bodySmall,
+        color = NuvioTheme.colors.TextTertiary,
+        maxLines = 2
+    )
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -1420,6 +1447,11 @@ private fun LibraryDropdownPicker(
     onExpandedChange: (Boolean) -> Unit,
     onSelect: (LibraryOption) -> Unit
 ) {
+    val ambient = LocalAmbientIdleController.current
+    val ambientShowing = ambient?.isShowing?.collectAsState()?.value == true
+    LaunchedEffect(ambientShowing, expanded) {
+        if (ambientShowing && expanded) onExpandedChange(false)
+    }
     var isFocused by remember { mutableStateOf(false) }
     var anchorSize by remember { mutableStateOf(IntSize.Zero) }
     // Seed focused option with the current selection so reopen highlights the right row
@@ -1517,13 +1549,15 @@ private fun LibraryDropdownPicker(
             }
         }
 
-        DropdownMenu(
+        // A Material popup has its own window, above the ambient slideshow. Remove it immediately.
+        if (!ambientShowing) DropdownMenu(
             expanded = expanded,
             onDismissRequest = {
                 focusedOptionValue = null
                 onExpandedChange(false)
             },
             modifier = Modifier
+                .onPreviewKeyEvent { event -> ambient?.consumeKeyEvent(event.nativeKeyEvent) == true }
                 .width(with(LocalDensity.current) { anchorSize.width.toDp() })
                 .heightIn(max = 320.dp),
             shape = RoundedCornerShape(14.dp),
@@ -1584,7 +1618,7 @@ private fun LibraryDropdownPicker(
                             overflow = TextOverflow.Ellipsis
                         )
                     },
-                    onClick = { onSelect(option) },
+                    onClick = { ambient?.onInteraction(); onSelect(option) },
                     colors = MenuDefaults.itemColors(
                         textColor = itemTextColor,
                         disabledTextColor = NuvioTheme.colors.TextDisabled
@@ -1664,3 +1698,4 @@ private fun ConfirmDeleteDialog(
         }
     }
 }
+
