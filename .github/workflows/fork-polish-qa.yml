@@ -1,0 +1,123 @@
+name: Fork polish QA (no release)
+
+on:
+  push:
+    branches: [polish/v108-qa]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-polish-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    if: github.repository == 'alexxx123123/NuvioTV' && github.ref == 'refs/heads/polish/v108-qa'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      FORK_BUILD_NUMBER: ${{ github.run_number }}
+      NUVIO_PUBLIC_BACKEND: https://api.nuvio.tv
+      NUVIO_PUBLIC_CLIENT_KEY: sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Configure public cloud access
+        run: |
+          set -euo pipefail
+          printf 'NUVIO_SUPABASE_URL=%s\nNUVIO_SUPABASE_ANON_KEY=%s\nAVATAR_PUBLIC_BASE_URL=%s/storage/v1/object/public/avatars\nTRAKT_CLIENT_ID=ci-test\nTRAKT_CLIENT_SECRET=ci-test\n' \
+            "$NUVIO_PUBLIC_BACKEND" "$NUVIO_PUBLIC_CLIENT_KEY" "$NUVIO_PUBLIC_BACKEND" > local.properties
+      # Compile one variant per Gradle invocation. The Kotlin compiler runs in the Gradle
+      # JVM, rather than competing for heap with a second compiler daemon.
+      - name: Inspect runner memory
+        run: free -h
+      - name: Run full debug regression tests
+        run: >-
+          ./gradlew --no-daemon --no-parallel --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx9g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8"
+          -Pkotlin.compiler.execution.strategy=in-process
+          -PprCi=true -PforkBuild=true :app:testFullDebugUnitTest --stacktrace
+      - name: Summarize unit tests
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/test-results.py
+      - name: Build universal Full release
+        run: >-
+          ./gradlew --no-daemon --no-parallel --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx9g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8"
+          -Pkotlin.compiler.execution.strategy=in-process
+          -PprCi=true -PforkBuild=true :app:assembleFullRelease --stacktrace
+      - name: Verify build configuration
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib
+          files = list(pathlib.Path('app/build/generated').rglob('BuildConfig.java'))
+          expected = {
+              'SUPABASE_URL': os.environ['NUVIO_PUBLIC_BACKEND'],
+              'SUPABASE_ANON_KEY': os.environ['NUVIO_PUBLIC_CLIENT_KEY'],
+              'GITHUB_OWNER': 'alexxx123123',
+              'GITHUB_REPO': 'NuvioTV',
+              'APPLICATION_ID': 'com.nuviodebug.com',
+              'VERSION_NAME': '1.0.' + os.environ['FORK_BUILD_NUMBER'],
+          }
+          assert any(all(f'{k} = "{v}"' in p.read_text() for k,v in expected.items()) and 'IS_DEBUG_BUILD = false' in p.read_text() and 'FORK_BUILD = true' in p.read_text() for p in files)
+          PY
+          test -s app/build/outputs/apk/full/release/app-full-release.apk
+      - name: Upload unit test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Full-test-reports
+          path: |
+            app/build/reports/tests/testFullDebugUnitTest
+            app/build/test-results/testFullDebugUnitTest/*.xml
+          retention-days: 7
+
+  lint:
+    if: github.repository == 'alexxx123123/NuvioTV' && github.ref == 'refs/heads/polish/v108-qa'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      FORK_BUILD_NUMBER: ${{ github.run_number }}
+      NUVIO_PUBLIC_BACKEND: https://api.nuvio.tv
+      NUVIO_PUBLIC_CLIENT_KEY: sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Configure public cloud access
+        run: |
+          set -euo pipefail
+          printf 'NUVIO_SUPABASE_URL=%s\nNUVIO_SUPABASE_ANON_KEY=%s\nAVATAR_PUBLIC_BASE_URL=%s/storage/v1/object/public/avatars\nTRAKT_CLIENT_ID=ci-test\nTRAKT_CLIENT_SECRET=ci-test\n' \
+            "$NUVIO_PUBLIC_BACKEND" "$NUVIO_PUBLIC_CLIENT_KEY" "$NUVIO_PUBLIC_BACKEND" > local.properties
+      # Compile one variant per Gradle invocation. The Kotlin compiler runs in the Gradle
+      # JVM, rather than competing for heap with a second compiler daemon.
+      - name: Inspect runner memory
+        run: free -h
+      - name: Check Android lint against the existing upstream baseline
+        run: >-
+          ./gradlew --no-daemon --no-parallel --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx9g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8"
+          -Pkotlin.compiler.execution.strategy=in-process
+          -PprCi=true -PforkBuild=true :app:lintFullRelease --stacktrace
+      - name: Upload lint report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Fork-polish-lint
+          path: app/build/reports/lint-results-fullRelease.*
+          if-no-files-found: warn
+          retention-days: 7

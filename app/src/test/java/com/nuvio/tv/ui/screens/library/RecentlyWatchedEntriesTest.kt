@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.library
 
+import com.nuvio.tv.domain.model.LibraryEntry
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.WatchedItem
 import org.junit.Assert.assertEquals
@@ -119,6 +120,45 @@ class RecentlyWatchedEntriesTest {
             recentTitleKey("series", "tmdb:8") to 99L)
         assertEquals(30L, latestSavedWatchTime(item, times))
         assertEquals(0L, latestSavedWatchTime(item.copy(id = "tmdb:9", imdbId = null, tmdbId = 9), times))
+    }
+
+    @Test
+    fun `cached identity is stable and recomputed for copied entries`() {
+        val entry = recentlyWatchedEntries(listOf(
+            WatchedItem("ab:c", "tv", "Show", 1, 2, 10)
+        ), emptyList()).single()
+        assertEquals(entry.key, entry.copy(title = "Updated title", watchedAt = 20).key)
+        assertEquals(entry.key, entry.copy(contentType = "series").key)
+        assertTrue(entry.key != entry.copy(contentId = "ab", episode = 3).key)
+        assertTrue(entry.key != entry.copy(episode = 3).key)
+    }
+
+    @Test
+    fun `large saved library sort matches the original comparator including ties and aliases`() {
+        val entries = (1..3000).map { i ->
+            LibraryEntry(
+                id = "tmdb:$i", type = if (i % 2 == 0) "series" else "movie",
+                name = if (i % 13 == 0) "" else if (i % 3 == 0) "Alpha" else "alpha",
+                poster = null, background = null, logo = null, description = null,
+                releaseInfo = null, imdbRating = null, genres = emptyList(), addonBaseUrl = null,
+                imdbId = "tt$i", tmdbId = i, listedAt = (i % 7).toLong()
+            )
+        }.reversed()
+        val times = buildMap<Pair<String, String>, Long> {
+            entries.forEachIndexed { index, item ->
+                if (index % 3 == 0) put(recentTitleKey(item.type, "tt${item.tmdbId}"), (index % 17 + 1).toLong())
+                if (index % 5 == 0) put(recentTitleKey(item.type, item.id), (index % 11 + 1).toLong())
+            }
+        }
+        for (watchTimes in listOf(times, emptyMap())) {
+            val expected = entries.sortedWith(
+                compareByDescending<LibraryEntry> { latestSavedWatchTime(it, watchTimes) }
+                    .thenByDescending { it.listedAt }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name.ifBlank { it.id } }
+                    .thenBy { it.id }
+            )
+            assertEquals(expected, sortSavedByLastWatched(entries, watchTimes))
+        }
     }
 
     private fun progress(time: Long, percent: Int) = WatchProgress(

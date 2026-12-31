@@ -204,11 +204,15 @@ fun LibraryScreen(
         if (viewMode == LibraryViewMode.RecentlyWatched) recentHistory.orEmpty().map { "history:${it.key}" }
         else uiState.visibleItems.map { "${it.type}:${it.id}" }
     }
-    val savedByTitle = remember(uiState.allItems) {
-        buildMap<Pair<String, String>, com.nuvio.tv.domain.model.LibraryEntry> {
-            uiState.allItems.forEach { item -> savedTitleKeys(item).forEach { key -> if (key !in this) put(key, item) } }
+    // Only history cards consult this alias index. Avoid building it on Saved, Cloud,
+    // and Servers (especially when a large library loads in the background).
+    val savedByTitle = if (viewMode == LibraryViewMode.RecentlyWatched) {
+        remember(uiState.allItems) {
+            buildMap<Pair<String, String>, com.nuvio.tv.domain.model.LibraryEntry> {
+                uiState.allItems.forEach { item -> savedTitleKeys(item).forEach { key -> if (key !in this) put(key, item) } }
+            }
         }
-    }
+    } else emptyMap()
     val visibleItemIndexByKey = remember(visibleItemKeys) {
         visibleItemKeys.withIndex().associate { (index, key) -> key to index }
     }

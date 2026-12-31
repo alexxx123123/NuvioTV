@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.library
 
+import com.nuvio.tv.domain.model.LibraryEntry
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.WatchedItem
 
@@ -17,9 +18,11 @@ internal data class RecentlyWatchedEntry(
     val addonBaseUrl: String?,
     val poster: String? = null
 ) {
-    val key: String get() {
+    // Identity is immutable. Compute once rather than allocating during every grid
+    // lookup and sort comparison; a data-class copy recalculates it automatically.
+    val key: String = run {
         val (type, id) = recentTitleKey(contentType, contentId)
-        return "${type.length}:$type:${id.length}:$id:$season:$episode"
+        "${type.length}:$type:${id.length}:$id:$season:$episode"
     }
 }
 
@@ -30,12 +33,13 @@ internal fun recentlyWatchedEntries(
     val entries = mutableMapOf<String, RecentlyWatchedEntry>()
     fun offer(entry: RecentlyWatchedEntry) {
         if (entry.contentId.isBlank()) return
-        val previous = entries[entry.key]
+        val key = entry.key
+        val previous = entries[key]
         val incomingWins = previous == null || entry.watchedAt > previous.watchedAt ||
             (entry.watchedAt == previous.watchedAt && entry.completed && !previous.completed)
         val latest = if (incomingWins) entry else checkNotNull(previous)
         val older = if (incomingWins) previous else entry
-        entries[entry.key] = latest.copy(
+        entries[key] = latest.copy(
             title = latest.title.ifBlank { older?.title.orEmpty() },
             poster = latest.poster?.takeIf { it.isNotBlank() } ?: older?.poster,
             episodeTitle = latest.episodeTitle?.takeIf { it.isNotBlank() } ?: older?.episodeTitle,
@@ -49,8 +53,10 @@ internal fun recentlyWatchedEntries(
             null, item.watchedAt, true, null, null, item.poster
         ))
     }
-    progress.filter { it.isCompleted() || it.isInProgress() }.forEach { item ->
+    // Avoid a temporary filtered list for long playback histories.
+    progress.forEach { item ->
         val completed = item.isCompleted()
+        if (!completed && !item.isInProgress()) return@forEach
         offer(RecentlyWatchedEntry(
             item.contentId, item.contentType, item.name, item.season, item.episode,
             item.episodeTitle, item.lastWatched, completed,
@@ -83,6 +89,20 @@ internal fun savedTitleKeys(entry: com.nuvio.tv.domain.model.LibraryEntry): Set<
     }
 
 internal fun latestSavedWatchTime(
-    entry: com.nuvio.tv.domain.model.LibraryEntry,
+    entry: LibraryEntry,
     times: Map<Pair<String, String>, Long>
 ): Long = savedTitleKeys(entry).maxOfOrNull { times[it] ?: 0L } ?: 0L
+
+/** Preserve the previous date and title tie-breakers while resolving aliases only once per item. */
+internal fun sortSavedByLastWatched(
+    items: List<LibraryEntry>,
+    times: Map<Pair<String, String>, Long>
+): List<LibraryEntry> = items
+    .map { entry -> entry to latestSavedWatchTime(entry, times) }
+    .sortedWith(
+        compareByDescending<Pair<LibraryEntry, Long>> { it.second }
+            .thenByDescending { it.first.listedAt }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.first.name.ifBlank { it.first.id } }
+            .thenBy { it.first.id }
+    )
+    .map { it.first }

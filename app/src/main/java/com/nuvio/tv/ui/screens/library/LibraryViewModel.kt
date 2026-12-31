@@ -1126,12 +1126,7 @@ class LibraryViewModel @Inject constructor(
                 }
                 watchedFiltered
             }
-            LibrarySortOption.RECENTLY_WATCHED -> watchedFiltered.sortedWith(
-                compareByDescending<LibraryEntry> { latestSavedWatchTime(it, recentWatchTimes) }
-                    .thenByDescending { it.listedAt }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name.ifBlank { it.id } }
-                    .thenBy { it.id }
-            )
+            LibrarySortOption.RECENTLY_WATCHED -> sortSavedByLastWatched(watchedFiltered, recentWatchTimes)
             LibrarySortOption.TITLE_ASC -> watchedFiltered
                 .map { entry -> entry to titleSortKey(entry.name.ifBlank { entry.id }) }
                 .sortedWith(
