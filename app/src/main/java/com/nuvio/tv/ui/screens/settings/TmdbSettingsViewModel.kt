@@ -9,12 +9,16 @@ import com.nuvio.tv.domain.model.TmdbSettings
 import com.nuvio.tv.domain.repository.MetaRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import com.nuvio.tv.core.sync.TmdbCredentialSyncService
+import com.nuvio.tv.core.sync.TmdbCredentialUiState
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -25,21 +29,18 @@ class TmdbSettingsViewModel @Inject constructor(
     private val trailerService: TrailerService,
     private val metaRepository: MetaRepository,
     private val cwEnrichmentCache: ContinueWatchingEnrichmentCache,
-    private val forkKeyStore: com.nuvio.tv.core.tmdb.TmdbForkKeyStore
+    private val forkCredentialSync: TmdbCredentialSyncService
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TmdbSettingsUiState())
     val uiState: StateFlow<TmdbSettingsUiState> = _uiState.asStateFlow()
 
-    private val _forkKeyConfigured = MutableStateFlow(false)
-    val forkKeyConfigured = _forkKeyConfigured.asStateFlow()
+    val forkCredentialState = forkCredentialSync.state.flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TmdbCredentialUiState())
     private val _forkKeyMessage = MutableStateFlow<String?>(null)
     val forkKeyMessage = _forkKeyMessage.asStateFlow()
 
     init {
-        if (com.nuvio.tv.BuildConfig.FORK_BUILD) viewModelScope.launch {
-            _forkKeyConfigured.value = withContext(Dispatchers.IO) { forkKeyStore.get() != null }
-        }
         viewModelScope.launch {
             dataStore.settings.collectLatest { settings ->
                 _uiState.update { it.fromSettings(settings) }
@@ -50,10 +51,13 @@ class TmdbSettingsViewModel @Inject constructor(
     fun saveForkKey(value: String) {
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { forkKeyStore.save(value) }
-                _forkKeyConfigured.value = true
+                val synced = forkCredentialSync.save(value)
                 dataStore.setEnabled(true)
-                _forkKeyMessage.value = "Key saved on this device. Restart NuvioTV to refresh metadata caches."
+                _forkKeyMessage.value = if (synced) {
+                    "Key saved. Restart NuvioTV to refresh metadata caches."
+                } else {
+                    "Key saved locally; upload failed and cloud sync was paused. Re-enable sync to restore from cloud, then save the key again if needed."
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -62,12 +66,28 @@ class TmdbSettingsViewModel @Inject constructor(
         }
     }
 
+    fun setForkKeySync(enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                val synced = forkCredentialSync.setEnabled(enabled)
+                _forkKeyMessage.value = when {
+                    !enabled -> "Cloud sync disabled on this TV. Existing cloud key is unchanged."
+                    synced -> "Cloud credential checked. Restart NuvioTV to refresh metadata caches."
+                    else -> "Cloud sync could not finish. It will retry during the next Nuvio sync."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _forkKeyMessage.value = "Could not change TMDB cloud sync."
+            }
+        }
+    }
+
     fun clearForkKey() {
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { forkKeyStore.clear() }
-                _forkKeyConfigured.value = false
-                _forkKeyMessage.value = "Key removed. Restart NuvioTV to clear cached metadata."
+                forkCredentialSync.removeLocal()
+                _forkKeyMessage.value = "Key removed from this TV; cloud sync is off here. Cloud key unchanged. Restart NuvioTV to clear cached metadata."
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

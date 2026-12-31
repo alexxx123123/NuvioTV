@@ -55,7 +55,8 @@ class ProviderCredentialSyncService @Inject constructor(
     private val debridSettingsDataStore: DebridSettingsDataStore,
     private val mdbListSettingsDataStore: MDBListSettingsDataStore,
     private val animeSkipSettingsDataStore: AnimeSkipSettingsDataStore,
-    private val syncClientIdentity: SyncClientIdentity
+    private val syncClientIdentity: SyncClientIdentity,
+    private val tmdbCredentialSyncService: TmdbCredentialSyncService
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
@@ -83,6 +84,7 @@ class ProviderCredentialSyncService @Inject constructor(
     suspend fun syncFromRemote(
         profileId: Int = profileManager.activeProfileId.value
     ): Result<Boolean> = withContext(Dispatchers.IO) {
+        tmdbCredentialSyncService.requestPull(profileId)
         syncMutex.withLock {
             try {
                 val credentialScope = currentScope(profileId) ?: return@withLock Result.success(false)

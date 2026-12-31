@@ -63,7 +63,8 @@ fun TmdbSettingsContent(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showForkKeyDialog by remember { mutableStateOf(false) }
-    val forkKeyConfigured by viewModel.forkKeyConfigured.collectAsStateWithLifecycle()
+    val forkCredential by viewModel.forkCredentialState.collectAsStateWithLifecycle()
+    val forkKeyConfigured = forkCredential.configured
     val forkKeyMessage by viewModel.forkKeyMessage.collectAsStateWithLifecycle()
 
     Column(
@@ -111,7 +112,21 @@ fun TmdbSettingsContent(
                             title = "TMDB API key",
                             subtitle = forkKeyMessage ?: "Use your own TMDB v3 API key for credits, artwork and recommendations.",
                             value = if (forkKeyConfigured) "Key saved" else "Not configured",
+                            enabled = forkCredential.ready,
                             onClick = { showForkKeyDialog = true }
+                        )
+                    }
+                    item(key = "fork_tmdb_cloud_sync") {
+                        SettingsToggleRow(
+                            title = "Sync TMDB API key",
+                            subtitle = if (forkCredential.syncAvailable) {
+                                "Use Nuvio Cloud for this profile. Enable on each TV; key is sent to Nuvio's credential service."
+                            } else {
+                                "Sign in to Nuvio Cloud to enable credential sync."
+                            },
+                            checked = forkCredential.syncEnabled,
+                            enabled = forkCredential.syncAvailable || forkCredential.syncEnabled,
+                            onToggle = { viewModel.setForkKeySync(!forkCredential.syncEnabled) }
                         )
                     }
                 }
@@ -293,7 +308,7 @@ fun TmdbSettingsContent(
         NuvioDialog(
             onDismiss = { showForkKeyDialog = false },
             title = "TMDB API key",
-            subtitle = "Get a free v3 API key from themoviedb.org/settings/api. It stays encrypted on this TV."
+            subtitle = "Get a free v3 API key from themoviedb.org/settings/api. Stored encrypted on this TV. Cloud sync is optional."
         ) {
             OutlinedTextField(
                 value = apiKey,
@@ -316,7 +331,7 @@ fun TmdbSettingsContent(
                     Button(onClick = {
                         viewModel.clearForkKey()
                         showForkKeyDialog = false
-                    }) { Text("Remove key") }
+                    }) { Text("Remove from TV") }
                 }
                 Button(onClick = { showForkKeyDialog = false }) { Text("Cancel") }
             }
