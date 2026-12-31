@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MenuDefaults
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
@@ -115,6 +116,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.TextStyle
 import com.nuvio.tv.R
+import java.text.DateFormat
+import java.util.Date
 
 private const val KEY_REPEAT_THROTTLE_MS = 80L
 
@@ -137,6 +140,7 @@ internal suspend fun requestLibraryFocus(
 
 private enum class LibraryViewMode {
     Saved,
+    RecentlyWatched,
     Cloud,
     Servers
 }
@@ -172,6 +176,14 @@ fun LibraryScreen(
         LibraryViewMode.entries.filter { it != LibraryViewMode.Servers || hasServers }
     }
     val viewMode = selectedViewMode.takeIf { it in viewModes } ?: LibraryViewMode.Saved
+    val recentHistory = if (viewMode == LibraryViewMode.RecentlyWatched) {
+        val profileId by viewModel.historyProfileId.collectAsState()
+        key(profileId) {
+            val history by remember(profileId) { viewModel.observeRecentlyWatched(profileId) }
+                .collectAsState(initial = null)
+            history
+        }
+    } else null
     var activeCloudItem by remember { mutableStateOf<CloudLibraryItem?>(null) }
     var pendingCloudPlayback by remember { mutableStateOf<CloudLibraryPlaybackInfo?>(null) }
     var showCloudPlayerChoice by remember { mutableStateOf(false) }
@@ -269,7 +281,7 @@ fun LibraryScreen(
     }
 
     LaunchedEffect(uiState.sortSelectionVersion, firstVisiblePosterKey) {
-        if (uiState.sortSelectionVersion <= 0L) return@LaunchedEffect
+        if (viewMode == LibraryViewMode.RecentlyWatched || uiState.sortSelectionVersion <= 0L) return@LaunchedEffect
         val targetKey = firstVisiblePosterKey ?: return@LaunchedEffect
         runCatching { gridState.scrollToItem(0) }
         val targetRequester = posterFocusRequesters.getOrPut(targetKey) { FocusRequester() }
@@ -323,8 +335,11 @@ fun LibraryScreen(
             .fillMaxSize()
             .background(NuvioTheme.colors.Background)
             .restoreGridFocus {
-                val key = lastFocusedPosterKey?.takeIf { it in visibleItemIndexByKey } ?: firstVisibleCardKey
-                key?.let { posterFocusRequesters[it] }
+                if (viewMode == LibraryViewMode.RecentlyWatched) primaryFocusRequester
+                else {
+                    val key = lastFocusedPosterKey?.takeIf { it in visibleItemIndexByKey } ?: firstVisibleCardKey
+                    key?.let { posterFocusRequesters[it] }
+                }
             }
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
@@ -356,6 +371,7 @@ fun LibraryScreen(
                 )
                 Text(
                     text = when {
+                        viewMode == LibraryViewMode.RecentlyWatched -> ""
                         viewMode == LibraryViewMode.Cloud -> stringResource(R.string.library_source_cloud).uppercase()
                         viewMode == LibraryViewMode.Servers -> stringResource(R.string.library_source_servers).uppercase()
                         uiState.sourceMode == LibrarySourceMode.TRAKT -> "TRAKT"
@@ -518,6 +534,32 @@ fun LibraryScreen(
                         viewModel.posterOptions.show(previewForLongPress, item.addonBaseUrl)
                     }
                 )
+            }
+        } else if (viewMode == LibraryViewMode.RecentlyWatched) {
+            if (recentHistory == null) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(stringResource(R.string.library_recently_watched_loading))
+                }
+            } else if (recentHistory.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyScreenState(
+                        title = stringResource(R.string.library_recently_watched_empty),
+                        subtitle = stringResource(R.string.library_recently_watched_hint),
+                        icon = Icons.Default.BookmarkBorder,
+                        modifier = Modifier.padding(vertical = NuvioTheme.spacing.xl),
+                        height = Dp.Unspecified
+                    )
+                }
+            } else {
+                items(
+                    items = recentHistory,
+                    key = { "history:${it.key}" },
+                    span = { GridItemSpan(maxLineSpan) }
+                ) { entry ->
+                    RecentlyWatchedRow(entry) {
+                        onNavigateToDetail(entry.contentId, entry.contentType, entry.addonBaseUrl)
+                    }
+                }
             }
         } else if (viewMode == LibraryViewMode.Servers) {
             libraryServerContent(
@@ -768,6 +810,7 @@ private fun LibraryViewModeRow(
                     Text(
                         text = when (mode) {
                             LibraryViewMode.Saved -> stringResource(R.string.library_source_saved)
+                            LibraryViewMode.RecentlyWatched -> stringResource(R.string.library_recently_watched)
                             LibraryViewMode.Cloud -> stringResource(R.string.library_source_cloud)
                             LibraryViewMode.Servers -> stringResource(R.string.library_source_servers)
                         }
@@ -776,6 +819,56 @@ private fun LibraryViewModeRow(
             }
         }
         trailing?.invoke()
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun RecentlyWatchedRow(entry: RecentlyWatchedEntry, onClick: () -> Unit) {
+    val time = remember(entry.watchedAt) {
+        entry.watchedAt.takeIf { it > 0L }?.let {
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))
+        }
+    }
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.colors(
+            containerColor = NuvioTheme.colors.BackgroundCard,
+            contentColor = NuvioTheme.colors.TextPrimary
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = entry.title.ifBlank { entry.contentId },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (entry.season != null && entry.episode != null) {
+                    Text(
+                        text = stringResource(R.string.library_recently_watched_episode, entry.season, entry.episode) +
+                            (entry.episodeTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Text(
+                text = time ?: stringResource(R.string.library_recently_watched_unknown_date),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                text = if (entry.completed) stringResource(R.string.library_recently_watched_completed)
+                else stringResource(R.string.library_recently_watched_progress, entry.percent ?: 0),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
 }
 

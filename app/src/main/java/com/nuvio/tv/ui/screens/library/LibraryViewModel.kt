@@ -38,6 +38,11 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -184,6 +189,27 @@ class LibraryViewModel @Inject constructor(
     private val _watchedMovieIds = MutableStateFlow<Set<String>>(emptySet())
     val watchedMovieIds: StateFlow<Set<String>> = _watchedMovieIds.asStateFlow()
     val watchedSeriesIds: StateFlow<Set<String>> = watchedSeriesStateHolder.fullyWatchedSeriesIds
+
+    internal val historyProfileId = profileManager.activeProfileId
+
+    // Only collected while the Recently Watched Library tab is visible. Use the profile-specific
+    // readiness signal so a newly selected profile does not initially display the old provider.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal fun observeRecentlyWatched(profileId: Int): Flow<List<RecentlyWatchedEntry>?> =
+        watchProgressRepository.observeRemoteProgressLoaded(profileId)
+            .flatMapLatest { ready ->
+                if (!ready) flowOf<List<RecentlyWatchedEntry>?>(null)
+                else combine(
+                    watchProgressRepository.watchedItems,
+                    watchProgressRepository.allProgress,
+                    profileManager.activeProfileId
+                ) { watched, progress, currentProfileId ->
+                    if (profileId != currentProfileId) null
+                    else recentlyWatchedEntries(watched, progress)
+                }
+            }
+            .onStart { emit(null) }
+            .flowOn(Dispatchers.Default)
 
     private class ListManagementContext(val profileId: Int, val source: LibrarySourceMode)
     private var listManagementContext: ListManagementContext? = null
