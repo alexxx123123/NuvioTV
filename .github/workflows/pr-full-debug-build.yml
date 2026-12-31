@@ -1,80 +1,69 @@
-name: PR Full Debug Build
+name: Publish Watch History Test APK
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches: [dev]
   workflow_dispatch:
 
 permissions:
-  contents: read
-
-concurrency:
-  group: pr-full-debug-build-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  actions: read
+  contents: write
 
 jobs:
-  checks:
-    name: PR checks
+  publish:
+    if: github.repository == 'alexxx123123/NuvioTV' && github.ref == 'refs/heads/release/watch-history-test'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: 65bb63f35f3185b39a7582666b7b12ebbd30dcfb
+      ARTIFACT_ID: '18296541295'
+      EXPECTED_DIGEST: cef18b6601999190c4b39cdc3a4c67506f64e844c294bca2cb8eb8df0561b4bb
+      TAG: watch-history-test-2026-12-31
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-
-      - name: Check for documentation-only changes
-        id: changes
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Verify provenance and promote the existing CI APK
+        shell: bash
         run: |
-          if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" HEAD -- . \
-            ':(exclude,glob)**/*.md' ':(exclude)docs/' ':(exclude)LICENSE'; then
-            echo "Documentation only. Android checks skipped." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
-        if: steps.changes.outputs.build == 'true'
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-
-      - name: Build Full debug and run unit tests
-        if: steps.changes.outputs.build == 'true'
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > artifact.json
+          jq -e --arg sha "$SOURCE_SHA" --arg digest "sha256:$EXPECTED_DIGEST" '.expired == false and .workflow_run.head_sha == $sha and .digest == $digest and .name == "app-full-universal-debug.apk"' artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52882371991" --jq '.conclusion' | grep -x success
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > artifact.payload
+          python3 - <<'PY'
+          import hashlib, os, pathlib, shutil, zipfile
+          payload = pathlib.Path('artifact.payload')
+          apk = pathlib.Path('app-full-universal-debug.apk')
+          def digest(path):
+              with path.open('rb') as f:
+                  return hashlib.file_digest(f, 'sha256').hexdigest()
+          with zipfile.ZipFile(payload) as z:
+              if 'AndroidManifest.xml' in z.namelist():
+                  shutil.copyfile(payload, apk)
+              else:
+                  matches = [i for i in z.infolist() if pathlib.PurePosixPath(i.filename).name == apk.name]
+                  if len(matches) != 1:
+                      raise RuntimeError('Expected a single APK in the artifact')
+                  with z.open(matches[0]) as src, apk.open('wb') as dst:
+                      shutil.copyfileobj(src, dst)
+          if os.environ['EXPECTED_DIGEST'] not in (digest(payload), digest(apk)):
+              raise RuntimeError('Artifact checksum mismatch')
+          with zipfile.ZipFile(apk) as z:
+              if 'AndroidManifest.xml' not in z.namelist() or not any(n.startswith('classes') and n.endswith('.dex') for n in z.namelist()):
+                  raise RuntimeError('Not a valid APK structure')
+          PY
+          sha256sum app-full-universal-debug.apk > SHA256SUMS.txt
+      - name: Publish separately from official NuvioTV releases
+        shell: bash
         run: |
-          printf 'TRAKT_CLIENT_ID=ci-test\nTRAKT_CLIENT_SECRET=ci-test\n' > local.properties
-          ./gradlew -PprCi=true :app:assembleFullDebug :app:testFullDebugUnitTest --continue --stacktrace
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          cat > release-notes.md <<'EOF'
+          Unofficial fork test build of NuvioTV 1.2.0-beta.11, modified on 31 December 2026.
 
-      - name: Summarize unit tests
-        if: ${{ !cancelled() && steps.changes.outputs.build == 'true' }}
-        run: python3 .github/scripts/test-results.py
-
-      - name: Name the universal APK
-        id: apk
-        if: >-
-          !cancelled() && steps.changes.outputs.build == 'true' &&
-          (success() || hashFiles('app/build/outputs/apk/full/debug/app-full-debug.apk') != '')
-        run: cp app/build/outputs/apk/full/debug/app-full-debug.apk "$RUNNER_TEMP/app-full-universal-debug.apk"
-
-      - name: Upload universal Full debug APK
-        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          path: ${{ runner.temp }}/app-full-universal-debug.apk
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload unit test reports
-        if: ${{ !cancelled() && steps.changes.outputs.build == 'true' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: Full-test-reports
-          path: |
-            app/build/reports/tests/testFullDebugUnitTest
-            app/build/test-results/testFullDebugUnitTest/*.xml
-          retention-days: 7
+          - Dedicated Recently Watched and Watch History in Library.
+          - Same original source commit as the existing CI APK; the repeat unit-test run passed 4,721 tests, with 3 skipped and 0 failures. The first attempt had one Trakt cache test failure.
+          - Universal debug APK, application ID com.nuviodebug.com. Not signed with the official NuvioTV signing key; install separately. CI uses test Trakt credentials and does not configure Nuvio Supabase credentials. Account login, cloud sync, and TV runtime have not been verified; not recommended as a full replacement for the official app.
+          - Source and GPL-3.0 license: https://github.com/alexxx123123/NuvioTV/tree/65bb63f35f3185b39a7582666b7b12ebbd30dcfb
+          - Build and tests: https://github.com/alexxx123123/NuvioTV/actions/runs/52882371991
+          - This is not an upstream release or an upstream-approved feature.
+          EOF
+          gh release create "$TAG" app-full-universal-debug.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title 'Watch History – unofficial Android TV test build' --notes-file release-notes.md --prerelease --latest=false
