@@ -14,7 +14,7 @@ jobs:
   build:
     if: github.repository == 'alexxx123123/NuvioTV' && github.ref == 'refs/heads/release/fork'
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 100
     env:
       FORK_BUILD_NUMBER: ${{ github.run_number }}
       NUVIO_PUBLIC_BACKEND: https://api.nuvio.tv
@@ -33,11 +33,25 @@ jobs:
           set -euo pipefail
           printf 'NUVIO_SUPABASE_URL=%s\nNUVIO_SUPABASE_ANON_KEY=%s\nAVATAR_PUBLIC_BASE_URL=%s/storage/v1/object/public/avatars\nTRAKT_CLIENT_ID=ci-test\nTRAKT_CLIENT_SECRET=ci-test\n' \
             "$NUVIO_PUBLIC_BACKEND" "$NUVIO_PUBLIC_CLIENT_KEY" "$NUVIO_PUBLIC_BACKEND" > local.properties
-      - name: Build universal Full release and run regression tests
-        run: ./gradlew -PprCi=true -PforkBuild=true :app:assembleFullRelease :app:testFullDebugUnitTest --continue --stacktrace
+      # Compile one variant per Gradle invocation. The Kotlin compiler runs in the Gradle
+      # JVM, rather than competing for heap with a second compiler daemon.
+      - name: Inspect runner memory
+        run: free -h
+      - name: Run full debug regression tests
+        run: >-
+          ./gradlew --no-daemon --no-parallel --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx9g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8"
+          -Pkotlin.compiler.execution.strategy=in-process
+          -PprCi=true -PforkBuild=true :app:testFullDebugUnitTest --stacktrace
       - name: Summarize unit tests
         if: ${{ !cancelled() }}
         run: python3 .github/scripts/test-results.py
+      - name: Build universal Full release
+        run: >-
+          ./gradlew --no-daemon --no-parallel --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx9g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8"
+          -Pkotlin.compiler.execution.strategy=in-process
+          -PprCi=true -PforkBuild=true :app:assembleFullRelease --stacktrace
       - name: Verify build configuration
         run: |
           set -euo pipefail
@@ -153,7 +167,7 @@ jobs:
           Unofficial personal NuvioTV fork, build $version. Upstream version is maintained independently.
 
           - Recently Watched poster grid and Saved Library watch-date sorting are retained.
-          - Configure your own TMDB v3 key under Settings > TMDB for cast, actor photos and recommendations. The key is stored on-device, not embedded in the APK.
+          - Configure your own TMDB v3 key under Settings > TMDB for cast, actor photos and recommendations. The key is encrypted on-device, not embedded in the APK. Optional Nuvio Cloud credential sync is available per profile; enable it on each TV.
           - Private upstream tracking/provider credentials are not included; other integrations may require additional configuration.
           - Official public Nuvio Cloud configuration retained; physical TV QR login and sync still require testing.
           - Separate package com.nuviodebug.com and the permanent fork signing certificate.

@@ -74,7 +74,8 @@ class TraktLibraryServiceDiskCacheTest {
         watchlistShows: suspend () -> Response<List<TraktListItemDto>>,
         personalLists: suspend () -> Response<List<TraktListSummaryDto>> = { Response.success(emptyList()) },
         syncState: MutableStateFlow<TraktSyncState> = MutableStateFlow(TraktSyncState()),
-        traktApiExtra: (TraktApi) -> Unit = {}
+        traktApiExtra: (TraktApi) -> Unit = {},
+        connected: () -> Boolean = { true }
     ): TraktLibraryService {
         val appContext = mockk<Context>(relaxed = true) {
             every { getString(R.string.library_watchlist) } returns "Watchlist"
@@ -112,7 +113,7 @@ class TraktLibraryServiceDiskCacheTest {
             traktAuthService.executeAuthorizedRequest<Any>(any())
         } coAnswers {
             val call = firstArg<suspend (String) -> Response<Any>>()
-            call("Bearer test-token")
+            if (connected()) call("Bearer test-token") else null
         }
         val profileManager = mockk<ProfileManager> {
             every { this@mockk.activeProfileId } returns activeProfileId
@@ -318,18 +319,30 @@ class TraktLibraryServiceDiskCacheTest {
     @Test
     fun `disconnect clears memory state and the stored snapshot for the profile`() = runBlocking {
         val store = newStore()
+        val connected = AtomicBoolean(true)
         val service = createService(
             store = store,
-            watchlistShows = { Response.success(listOf(showItem("tt0000001", "Show"))) }
+            watchlistShows = { Response.success(listOf(showItem("tt0000001", "Show"))) },
+            connected = connected::get
         )
 
-        waitUntil { store.read(1) != null }
+        waitUntil(timeoutMs = 10_000L) { store.read(1) != null }
         assertNotNull(store.read(1))
+        assertEquals(
+            listOf("tt0000001"),
+            withTimeout(10_000) { service.observeAllItems().first { it.isNotEmpty() } }.map { it.id }
+        )
 
+        // The real disconnect removes authorization. The mock must stop returning
+        // a successful response, otherwise observing the cleared cache can refill it.
+        connected.set(false)
         service.clearCurrentProfile()
 
         assertNull(store.read(1))
-        assertTrue(withTimeout(2_000) { service.observeAllItems().first { it.isEmpty() } }.isEmpty())
+        assertTrue(withTimeout(10_000) { service.observeAllItems().first { it.isEmpty() } }.isEmpty())
+        service.refreshNow()
+        assertTrue(service.observeAllItems().first().isEmpty())
+        assertNull(store.read(1))
     }
 
     @Test
