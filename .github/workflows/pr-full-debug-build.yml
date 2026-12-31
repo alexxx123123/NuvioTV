@@ -184,38 +184,7 @@ jobs:
           python3 - <<'PY'
           import os, pathlib, re
           cert = pathlib.Path('cert-info.txt').read_text()
-          signers = re.findall(r'^Signer\s+#\d+\s+certificate\s+SHA-256\s+digest:\s*([A-Fa-f0-9:]+)\s*
-      - name: Publish auto-update compatible release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          version="1.0.$SOURCE_RUN_NUMBER"
-          tag="v$version"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $tag exists; refusing to replace a published version." >&2
-            exit 1
-          fi
-          cat > release-notes.md <<EOF
-          Unofficial personal NuvioTV fork, build $version. Upstream version is maintained independently.
-
-          - Recently Watched poster grid and Saved Library watch-date sorting are retained.
-          - Configure your own TMDB v3 key under Settings > TMDB for cast, actor photos and recommendations. The key is encrypted on-device, not embedded in the APK. Optional Nuvio Cloud credential sync is available per profile; enable it on each TV.
-          - Private upstream tracking/provider credentials are not included; other integrations may require additional configuration.
-          - Official public Nuvio Cloud configuration retained; physical TV QR login and sync still require testing.
-          - Separate package com.nuviodebug.com and the permanent fork signing certificate.
-          - Built-in updater checks only alexxx123123/NuvioTV releases; newer compatible builds install with Android's approval.
-          - The previous debug test APK used a different signing key and must be removed once if Android refuses the transition. Keep the original official NuvioTV app installed.
-          - CI regression tests passed ([build run](https://github.com/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID)); APK signature, package, version, and checksum verified.
-          - GPL-3.0 source: https://github.com/$GITHUB_REPOSITORY/tree/$SOURCE_SHA
-          EOF
-          gh release create "$tag" NuvioTV-fork-universal.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
-            --target "$SOURCE_SHA" --title "Unofficial NuvioTV Watch History fork $version" \
-            --notes-file release-notes.md --latest
-
-, cert, re.M | re.I)
+          signers = re.findall(r'^Signer\s+#\d+\s+certificate\s+SHA-256\s+digest:\s*([A-Fa-f0-9:]+)\s*$', cert, re.M | re.I)
           signers = [s.replace(':','').lower() for s in signers]
           assert signers == [os.environ['EXPECTED_CERT_SHA256']], f'Unexpected APK signer fingerprints: {signers}'
           package_line = next((line for line in pathlib.Path('badging.txt').read_text().splitlines() if line.startswith('package:')), '')
