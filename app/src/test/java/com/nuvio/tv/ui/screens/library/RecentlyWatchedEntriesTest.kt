@@ -161,6 +161,46 @@ class RecentlyWatchedEntriesTest {
         }
     }
 
+    @Test
+    fun `direct sort projection matches full history with mixed types and duplicate episodes`() {
+        val watched = listOf(
+            WatchedItem("movie", "movie", "Movie", watchedAt = 20),
+            WatchedItem("show", "tv", "Show", 1, 1, 30),
+            WatchedItem("show", "series", "Show", 1, 1, 10),
+            WatchedItem("show", "anime", "Show", 1, 2, 40),
+            WatchedItem("unknown", "movie", "Unknown", watchedAt = -1),
+            WatchedItem("", "movie", "Invalid", watchedAt = 1000)
+        )
+        val progress = listOf(
+            progress(50, 10),
+            progress(60, 90).copy(contentId = "show", contentType = "series", season = 1, episode = 3),
+            progress(70, 0).copy(contentId = "empty"),
+            progress(80, 99).copy(contentId = "provider", isProviderPlaybackPosition = true),
+            progress(90, 100).copy(contentId = " ")
+        )
+        assertEquals(latestWatchTimes(recentlyWatchedEntries(watched, progress)), latestWatchTimes(watched, progress))
+        assertEquals(60L, latestWatchTimes(watched, progress)[recentTitleKey("tv", "show")])
+        assertEquals(80L, latestWatchTimes(watched, progress)[recentTitleKey("movie", "provider")])
+        assertFalse(latestWatchTimes(watched, progress).containsKey(recentTitleKey("movie", "empty")))
+    }
+
+    @Test
+    fun `history navigation does not borrow source URL from a different alias ID`() {
+        val history = recentlyWatchedEntries(
+            listOf(WatchedItem("tt0000008", "movie", "Movie", watchedAt = 10)), emptyList()
+        ).single()
+        val saved = LibraryEntry(
+            id = "tmdb:8", type = "movie", name = "Movie", poster = null,
+            background = null, logo = null, description = null, releaseInfo = null,
+            imdbRating = null, genres = emptyList(), addonBaseUrl = "https://saved.example",
+            imdbId = "tt0000008", tmdbId = 8
+        )
+        assertEquals(null, historyAddonSource(history, saved))
+        assertEquals("https://saved.example", historyAddonSource(history, saved.copy(id = history.contentId)))
+        assertEquals("https://history.example", historyAddonSource(history.copy(addonBaseUrl = "https://history.example"), saved))
+        assertEquals("https://saved.example", historyAddonSource(history.copy(addonBaseUrl = " "), saved.copy(id = history.contentId)))
+    }
+
     private fun progress(time: Long, percent: Int) = WatchProgress(
         contentId = "movie", contentType = "movie", name = "Movie",
         poster = null, backdrop = null, logo = null, videoId = "movie",

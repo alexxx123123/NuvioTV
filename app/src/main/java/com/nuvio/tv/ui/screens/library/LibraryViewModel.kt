@@ -196,21 +196,31 @@ class LibraryViewModel @Inject constructor(
 
     // Collected while the history tab is visible or the watch-date sort is selected. Use the profile-specific
     // readiness signal so a newly selected profile does not initially display the old provider.
-    @OptIn(ExperimentalCoroutinesApi::class)
     internal fun observeRecentlyWatched(profileId: Int): Flow<List<RecentlyWatchedEntry>?> =
-        watchProgressRepository.observeRemoteProgressLoaded(profileId)
+        observeHistoryProjection(profileId, ::recentlyWatchedEntries)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T : Any> observeHistoryProjection(
+        profileId: Int,
+        project: (List<com.nuvio.tv.domain.model.WatchedItem>, List<com.nuvio.tv.domain.model.WatchProgress>) -> T
+    ): Flow<T?> =
+        combine(
+            profileManager.activeProfileReady,
+            watchProgressRepository.observeRemoteProgressLoaded(profileId)
+        ) { profileReady, providerReady -> profileReady && providerReady }
+            .distinctUntilChanged()
             .flatMapLatest { ready ->
-                if (!ready) flowOf<List<RecentlyWatchedEntry>?>(null)
+                if (!ready) flowOf<T?>(null)
                 else combine(
                     watchProgressRepository.watchedItems,
                     watchProgressRepository.allProgress,
                     profileManager.activeProfileId
                 ) { watched, progress, currentProfileId ->
-                    if (profileId != currentProfileId) null
-                    else recentlyWatchedEntries(watched, progress)
+                    if (profileId != currentProfileId) null else project(watched, progress)
                 }
             }
             .onStart { emit(null) }
+            .distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
     private class ListManagementContext(val profileId: Int, val source: LibrarySourceMode)
@@ -359,9 +369,9 @@ class LibraryViewModel @Inject constructor(
                     else state.copy(recentWatchTimes = emptyMap()).withVisibleItems()
                 }
                 if (sort != LibrarySortOption.RECENTLY_WATCHED) return@collectLatest
-                observeRecentlyWatched(profile).collect { history ->
+                observeHistoryProjection(profile, ::latestWatchTimes).collect { historyTimes ->
                     if (profileManager.activeProfileId.value != profile) return@collect
-                    val times = latestWatchTimes(history.orEmpty())
+                    val times = historyTimes.orEmpty()
                     _uiState.update { state ->
                         if (state.selectedSortOption != sort || state.recentWatchTimes == times) state
                         else state.copy(recentWatchTimes = times).withVisibleItems()

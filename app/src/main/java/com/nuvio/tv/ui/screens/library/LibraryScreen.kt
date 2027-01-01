@@ -141,6 +141,10 @@ internal suspend fun requestLibraryFocus(
     return false
 }
 
+// The date-history grid has title + tabs; Saved also has selectors and optional actions.
+internal fun libraryPosterHeaderCount(isHistory: Boolean, hasActions: Boolean): Int =
+    if (isHistory) 2 else if (hasActions) 4 else 3
+
 private enum class LibraryViewMode {
     Saved,
     RecentlyWatched,
@@ -201,8 +205,11 @@ fun LibraryScreen(
     var lastFocusedPosterKey by rememberSaveable(profileId) { mutableStateOf<String?>(null) }
     var handledSortVersion by remember(viewModel) { mutableStateOf(uiState.sortSelectionVersion) }
     val visibleItemKeys = remember(viewMode, uiState.visibleItems, recentHistory) {
-        if (viewMode == LibraryViewMode.RecentlyWatched) recentHistory.orEmpty().map { "history:${it.key}" }
-        else uiState.visibleItems.map { "${it.type}:${it.id}" }
+        when (viewMode) {
+            LibraryViewMode.RecentlyWatched -> recentHistory.orEmpty().map { "history:${it.key}" }
+            LibraryViewMode.Saved -> uiState.visibleItems.map { "${it.type}:${it.id}" }
+            else -> emptyList()
+        }
     }
     // Only history cards consult this alias index. Avoid building it on Saved, Cloud,
     // and Servers (especially when a large library loads in the background).
@@ -218,6 +225,11 @@ fun LibraryScreen(
     }
     val posterFocusRequesters = remember(profileId, viewMode) {
         mutableMapOf<String, FocusRequester>()
+    }
+    // Keep stable requesters for current cards without retaining every filtered-out
+    // title the user has ever visited during a long library session.
+    LaunchedEffect(visibleItemIndexByKey, posterFocusRequesters) {
+        posterFocusRequesters.keys.retainAll(visibleItemIndexByKey.keys)
     }
     val layoutDirection = LocalLayoutDirection.current
     val firstVisiblePosterKey = visibleItemKeys.firstOrNull()
@@ -283,13 +295,20 @@ fun LibraryScreen(
 
             var focused = false
             if (restoreIndex != null && restoreRequester != null) {
-                if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
-                    runCatching {
-                        val headerCount = if (viewMode == LibraryViewMode.RecentlyWatched) 2 else 0
+                // Lazy grid indexes include full-width headings and selectors; an item
+                // can also have moved after a sort or a history refresh.
+                if (gridState.layoutInfo.visibleItemsInfo.none { it.key == restoreKey }) {
+                    val headerCount = libraryPosterHeaderCount(
+                        isHistory = viewMode == LibraryViewMode.RecentlyWatched,
+                        hasActions = uiState.listManagement != null && uiState.isSourceAvailable
+                    )
+                    try {
                         gridState.scrollToItem(restoreIndex + headerCount)
+                    } catch (_: IllegalStateException) {
+                        // The lazy grid may be rebuilding; fall back to the normal focus request.
                     }
                 }
-                focused = requestLibraryFocus { restoreRequester.requestFocus() }
+                focused = requestLibraryFocus(attempts = 6, retryDelayMs = 24) { restoreRequester.requestFocus() }
             }
             if (!focused) {
                 requestLibraryFocus { primaryFocusRequester.requestFocus() }
@@ -298,11 +317,11 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(uiState.sortSelectionVersion, viewMode) {
+    LaunchedEffect(uiState.sortSelectionVersion, viewMode, firstVisiblePosterKey != null) {
         if (viewMode != LibraryViewMode.Saved || uiState.sortSelectionVersion <= 0L ||
             handledSortVersion == uiState.sortSelectionVersion) return@LaunchedEffect
-        handledSortVersion = uiState.sortSelectionVersion
         val targetKey = firstVisiblePosterKey ?: return@LaunchedEffect
+        handledSortVersion = uiState.sortSelectionVersion
         runCatching { gridState.scrollToItem(0) }
         val targetRequester = posterFocusRequesters.getOrPut(targetKey) { FocusRequester() }
         requestLibraryFocus(attempts = 6, retryDelayMs = 24) { targetRequester.requestFocus() }
@@ -529,6 +548,9 @@ fun LibraryScreen(
             items(uiState.visibleItems, key = { "${it.type}:${it.id}" }) { item ->
                 val focusKey = "${item.type}:${item.id}"
                 val isSeries = item.type.equals("series", ignoreCase = true) || item.type.equals("tv", ignoreCase = true)
+                val savedFocusRequester = remember(profileId, viewMode, focusKey) {
+                    posterFocusRequesters.getOrPut(focusKey) { FocusRequester() }
+                }
                 val previewForLongPress = remember(item) {
                     item.toMetaPreview().copy(posterShape = PosterShape.POSTER)
                 }
@@ -537,7 +559,7 @@ fun LibraryScreen(
                     posterCardStyle = posterCardStyle,
                     isWatched = if (isSeries) item.id in watchedSeriesIds else item.id in watchedMovieIds,
                     isInLibrary = false,
-                    focusRequester = posterFocusRequesters.getOrPut(focusKey) { FocusRequester() },
+                    focusRequester = savedFocusRequester,
                     showLabel = true,
                     onFocused = {
                         lastFocusedPosterKey = focusKey
@@ -580,7 +602,7 @@ fun LibraryScreen(
                         posterFocusRequesters.getOrPut(focusKey) { FocusRequester() }
                     }
                     val saved = savedByTitle[recentTitleKey(entry.contentType, entry.contentId)]
-                    val sourceUrl = entry.addonBaseUrl ?: saved?.addonBaseUrl
+                    val sourceUrl = historyAddonSource(entry, saved)
                     var poster by remember(entry.poster, saved?.poster, entry.contentId, entry.contentType) {
                         mutableStateOf(entry.poster?.takeIf { it.isNotBlank() } ?: saved?.poster?.takeIf { it.isNotBlank() })
                     }

@@ -56,7 +56,7 @@ internal fun recentlyWatchedEntries(
     // Avoid a temporary filtered list for long playback histories.
     progress.forEach { item ->
         val completed = item.isCompleted()
-        if (!completed && !item.isInProgress()) return@forEach
+        if (!hasHistoryActivity(item, completed)) return@forEach
         offer(RecentlyWatchedEntry(
             item.contentId, item.contentType, item.name, item.season, item.episode,
             item.episodeTitle, item.lastWatched, completed,
@@ -79,6 +79,35 @@ internal fun latestWatchTimes(entries: List<RecentlyWatchedEntry>): Map<Pair<Str
     entries.groupingBy { recentTitleKey(it.contentType, it.contentId) }
         .fold(0L) { latest, entry -> maxOf(latest, entry.watchedAt) }
 
+
+// Keep eligibility identical to the history grid, including provider playback positions.
+private fun hasHistoryActivity(item: WatchProgress, completed: Boolean = item.isCompleted()): Boolean =
+    completed || item.isInProgress()
+
+/** The Saved sort needs only the newest date per title, not a sorted list of episode cards. */
+internal fun latestWatchTimes(
+    watched: List<WatchedItem>,
+    progress: List<WatchProgress>
+): Map<Pair<String, String>, Long> {
+    val times = mutableMapOf<Pair<String, String>, Long>()
+    fun offer(type: String, id: String, time: Long) {
+        if (id.isBlank()) return
+        val key = recentTitleKey(type, id)
+        val previous = times[key] ?: 0L
+        times[key] = maxOf(previous, time)
+    }
+    watched.forEach { offer(it.contentType, it.contentId, it.watchedAt) }
+    progress.forEach { item ->
+        if (hasHistoryActivity(item)) offer(item.contentType, item.contentId, item.lastWatched)
+    }
+    return times
+}
+
+// A saved title can provide artwork for an explicit IMDb/TMDB alias, but its add-on
+// URL is tied to the saved ID. Never navigate to an alias with an unrelated source.
+internal fun historyAddonSource(entry: RecentlyWatchedEntry, saved: LibraryEntry?): String? =
+    entry.addonBaseUrl?.takeIf { it.isNotBlank() }
+        ?: saved?.takeIf { it.id == entry.contentId }?.addonBaseUrl?.takeIf { it.isNotBlank() }
 
 // Only match IDs that the saved item's provider explicitly supplies. Do not infer from titles.
 internal fun savedTitleKeys(entry: com.nuvio.tv.domain.model.LibraryEntry): Set<Pair<String, String>> =

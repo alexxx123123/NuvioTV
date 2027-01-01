@@ -8,6 +8,14 @@ import org.junit.Test
 
 class LibraryFocusTest {
     @Test
+    fun `lazy grid restoration counts the actual section headings`() {
+        assertEquals(2, libraryPosterHeaderCount(isHistory = true, hasActions = false))
+        assertEquals(2, libraryPosterHeaderCount(isHistory = true, hasActions = true))
+        assertEquals(3, libraryPosterHeaderCount(isHistory = false, hasActions = false))
+        assertEquals(4, libraryPosterHeaderCount(isHistory = false, hasActions = true))
+    }
+
+    @Test
     fun `a rejected request retries until the card takes focus`() = runTest {
         var calls = 0
         assertTrue(requestLibraryFocus(attempts = 6) { ++calls == 2 })
